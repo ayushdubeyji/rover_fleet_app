@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- ToF 45-deg optical frustum cone radiating upward -->
+    <path
+        android:fillColor="#38A855F7"
+        android:pathData="M54,48 L33,24 L75,24 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,48 L36,26 M54,48 L72,26 M54,48 L54,23"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFA855F7" />
+
+    <!-- Tactical Rover Wheel Pods (4 corner tread blocks) -->
+    <path
+        android:fillColor="#FFFF7A1A"
+        android:pathData="M34,46 h6 a2,2 0 0 1 2,2 v9 a2,2 0 0 1 -2,2 h-6 a2,2 0 0 1 -2,-2 v-9 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#FFFF7A1A"
+        android:pathData="M68,46 h6 a2,2 0 0 1 2,2 v9 a2,2 0 0 1 -2,2 h-6 a2,2 0 0 1 -2,-2 v-9 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#FFA855F7"
+        android:pathData="M34,63 h6 a2,2 0 0 1 2,2 v9 a2,2 0 0 1 -2,2 h-6 a2,2 0 0 1 -2,-2 v-9 a2,2 0 0 1 2,-2 z" />
+    <path
+        android:fillColor="#FFA855F7"
+        android:pathData="M68,63 h6 a2,2 0 0 1 2,2 v9 a2,2 0 0 1 -2,2 h-6 a2,2 0 0 1 -2,-2 v-9 a2,2 0 0 1 2,-2 z" />
+
+    <!-- Sleek Geometric Rover Hull -->
+    <path
+        android:fillColor="#FF151E34"
+        android:pathData="M43,41 L65,41 L69,48 L69,75 L64,79 L44,79 L39,75 L39,48 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FFF6F9FF" />
+
+    <!-- Forward Chassis Arrow / Horizon Crest -->
+    <path
+        android:fillColor="#FFFF7A1A"
+        android:pathData="M54,48 L63,58 L59,58 L54,53 L49,58 L45,58 Z" />
+
+    <!-- Glowing Optical Sensor Lens (Mint Core) -->
+    <path
+        android:fillColor="#FF2EE59D"
+        android:pathData="M54,43.5 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+
+    <!-- Rear Ultrasonic Shield Arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,83 Q54,87 65,83"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFF7A1A" />
+</vector>
