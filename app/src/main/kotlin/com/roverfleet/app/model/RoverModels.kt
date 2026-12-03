@@ -213,6 +213,9 @@ data class SharedHomeMapState(
     val arcoreConnected: Boolean = false,
     val arcoreTrackingState: String = "disconnected",
     val arcoreHz: Float = 0f,
+    val poseSource: String = "none",
+    val onboardPoseConnected: Boolean = false,
+    val onboardPoseHz: Float = 0f,
     val tofConnected: Boolean = false,
     val tofHz: Float = 0f,
     val pointCount3d: Int = 0,
@@ -234,6 +237,9 @@ data class SharedHomeMapState(
             arcoreConnected == other.arcoreConnected &&
             arcoreTrackingState == other.arcoreTrackingState &&
             arcoreHz == other.arcoreHz &&
+            poseSource == other.poseSource &&
+            onboardPoseConnected == other.onboardPoseConnected &&
+            onboardPoseHz == other.onboardPoseHz &&
             tofConnected == other.tofConnected &&
             tofHz == other.tofHz &&
             pointCount3d == other.pointCount3d &&

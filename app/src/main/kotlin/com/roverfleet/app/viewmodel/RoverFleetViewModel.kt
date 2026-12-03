@@ -443,13 +443,26 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
             }
 
             "map" -> {
-                val curMap = _uiState.value.sharedMap
+                val curState = _uiState.value
+                val curMap = curState.sharedMap
                 if (!curMap.hubConnected) {
                     val res = obj.optDouble("resolution", 0.04).toFloat()
                     if (res >= 0.01f) {
                         val parsed = runCatching { VioMapCodec.parseMapGrid(obj, curMap) }.getOrNull()
                         if (parsed != null) {
-                            _uiState.update { it.copy(sharedMap = parsed.copy(hubConnected = false)) }
+                            val r2Live = curState.rover2wd.connected
+                            _uiState.update {
+                                it.copy(
+                                    sharedMap = parsed.copy(
+                                        hubConnected = false,
+                                        poseSource = if (r2Live) "onboard_slam" else "none",
+                                        onboardPoseConnected = r2Live,
+                                        onboardPoseHz = if (r2Live) 20f else 0f,
+                                        tofConnected = r2Live && curState.rover2wd.tofOk,
+                                        tofHz = if (r2Live && curState.rover2wd.tofOk) 15f else 0f,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }

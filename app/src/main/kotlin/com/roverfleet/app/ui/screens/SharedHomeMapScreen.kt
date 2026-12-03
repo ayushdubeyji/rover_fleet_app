@@ -133,9 +133,15 @@ fun SharedHomeMapScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val poseText = when {
+                        map.arcoreConnected -> "ARCore ${map.arcoreTrackingState.uppercase()} ${"%.0f".format(map.arcoreHz)}Hz"
+                        map.onboardPoseConnected -> "ONBOARD SLAM ${"%.0f".format(map.onboardPoseHz)}Hz (NO CAM)"
+                        else -> "POSE STANDBY (NO CAM)"
+                    }
+                    val poseDot = if (map.arcoreConnected || map.onboardPoseConnected) SageMint else WarmSand
                     StatusPill(
-                        text = "ARCore ${map.arcoreTrackingState.uppercase()} ${"%.0f".format(map.arcoreHz)}Hz",
-                        dotColor = if (map.arcoreConnected) SageMint else WarmSand,
+                        text = poseText,
+                        dotColor = poseDot,
                     )
                     StatusPill(
                         text = "ToF ${"%.0f".format(map.tofHz)}Hz",
