@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.roverfleet.app.model.AppTab
 import com.roverfleet.app.model.RoverFleetUiState
 import com.roverfleet.app.model.RoverType
+import com.roverfleet.app.model.VisorMode
 import com.roverfleet.app.ui.components.CameraVisorCard
 import com.roverfleet.app.ui.components.GlassPanel
 import com.roverfleet.app.ui.components.MetricTile
@@ -78,6 +79,7 @@ data class CockpitActions(
     val onTriggerEstop: () -> Unit,
     val onEnterVrMode: () -> Unit = {},
     val onToggleFullscreenCam: () -> Unit = {},
+    val onSelectVisorMode: (VisorMode) -> Unit = {},
 )
 
 @Composable
@@ -115,6 +117,7 @@ private fun PortraitCockpit(
             onOpenCameraSetup = { actions.onOpenTab(AppTab.TUNE_LINK) },
             onEnterVrMode = actions.onEnterVrMode,
             onToggleFullscreen = actions.onToggleFullscreenCam,
+            onSelectVisorMode = actions.onSelectVisorMode,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f),
@@ -342,6 +345,7 @@ private fun LandscapeGamingCockpit(
                 onOpenCameraSetup = { actions.onOpenTab(AppTab.TUNE_LINK) },
                 onEnterVrMode = actions.onEnterVrMode,
                 onToggleFullscreen = actions.onToggleFullscreenCam,
+                onSelectVisorMode = actions.onSelectVisorMode,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),

@@ -58,6 +58,7 @@ import com.roverfleet.app.model.NavGoalPoint
 import com.roverfleet.app.model.RoverFleetUiState
 import com.roverfleet.app.model.RoverType
 import com.roverfleet.app.model.SharedHomeMapState
+import com.roverfleet.app.model.VisorMode
 import com.roverfleet.app.ui.theme.AetherHudLabel
 import com.roverfleet.app.ui.theme.AetherMetricSmall
 import com.roverfleet.app.ui.theme.CelestialIndigo
@@ -481,6 +482,7 @@ fun CameraVisorCard(
     modifier: Modifier = Modifier,
     onEnterVrMode: () -> Unit = {},
     onToggleFullscreen: () -> Unit = {},
+    onSelectVisorMode: (VisorMode) -> Unit = {},
 ) {
     val accent = accentForRover(uiState.activeRover)
     val shape = RoundedCornerShape(22.dp)
@@ -497,7 +499,13 @@ fun CameraVisorCard(
             .border(1.dp, Brush.linearGradient(listOf(accent.copy(alpha = 0.45f), MistBorderBottom)), shape),
     ) {
         val bmp = uiState.cameraBitmap
-        if (bmp != null) {
+        val showTwin3d = uiState.visorMode == VisorMode.TWIN_3D
+        if (showTwin3d) {
+            Rover3dDigitalTwinView(
+                uiState = uiState,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = "Live Rover Camera Feed",
@@ -601,7 +609,7 @@ fun CameraVisorCard(
             StatusPill(text = frontRangeText, dotColor = accent)
         }
 
-        // Bottom-left pose & heading overlay + VR FPV & Fullscreen toggles
+        // Bottom-left pose & heading overlay + 3D/CAM + VR + FULL toggles
         val pose = uiState.activePose
         Row(
             modifier = Modifier
@@ -621,6 +629,23 @@ fun CameraVisorCard(
                     text = "X ${"%.2f".format(pose.first)} · Y ${"%.2f".format(pose.second)} · ${"%.0f".format(pose.third)}°",
                     style = AetherMetricSmall.copy(fontSize = 11.5.sp),
                     color = MistWhite,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (showTwin3d) accent.copy(alpha = 0.30f) else SlateGlass)
+                    .border(1.dp, accent.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        onSelectVisorMode(if (showTwin3d) VisorMode.CAM else VisorMode.TWIN_3D)
+                    }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = if (showTwin3d) "CAM" else "3D",
+                    style = AetherHudLabel.copy(fontSize = 10.sp),
+                    color = if (showTwin3d) MistWhite else accent,
+                    maxLines = 1,
                 )
             }
             Box(

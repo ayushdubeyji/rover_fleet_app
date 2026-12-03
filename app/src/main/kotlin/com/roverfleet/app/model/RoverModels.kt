@@ -47,6 +47,11 @@ enum class TofViewMode(val label: String) {
     RAYS_3D("3D 64-Ray"),
 }
 
+enum class VisorMode(val label: String) {
+    TWIN_3D("3D TWIN"),
+    CAM("CAM"),
+}
+
 data class LinkHealthSummary(
     val rover2wdOk: Boolean? = null,
     val mecanumOk: Boolean? = null,
@@ -269,6 +274,7 @@ data class RoverFleetUiState(
     val invertVrPan: Boolean = false,
     val invertVrTilt: Boolean = false,
     val tofViewMode: TofViewMode = TofViewMode.SPLIT,
+    val visorMode: VisorMode = VisorMode.TWIN_3D,
     val linkHealth: LinkHealthSummary = LinkHealthSummary(),
     val statusBanner: String? = null,
 ) {

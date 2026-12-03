@@ -76,6 +76,8 @@ import com.roverfleet.app.model.Rover2wdTuning
 import com.roverfleet.app.model.RoverFleetUiState
 import com.roverfleet.app.model.RoverType
 import com.roverfleet.app.model.TofViewMode
+import com.roverfleet.app.model.VisorMode
+import com.roverfleet.app.ui.components.Rover3dDigitalTwinView
 import com.roverfleet.app.ui.components.SharedOccupancyMapCanvas
 import com.roverfleet.app.ui.components.StatusPill
 import com.roverfleet.app.ui.components.TacticalThumbstick
@@ -132,6 +134,7 @@ data class FleetScreenCallbacks(
     val onRecenterHead: () -> Unit = {},
     val onSelectTofView: (TofViewMode) -> Unit = {},
     val onToggleFullscreenCam: (Boolean) -> Unit = {},
+    val onSelectVisorMode: (VisorMode) -> Unit = {},
     val onTestFleetLinks: (EndpointConfig) -> Unit = {},
     val onApplyEndpoints: (EndpointConfig) -> Unit = {},
     val onDismissBanner: () -> Unit = {},
@@ -174,6 +177,7 @@ fun RoverFleetApp(viewModel: RoverFleetViewModel) {
         onRecenterHead = viewModel::recenterHeadTracker,
         onSelectTofView = viewModel::setTofViewMode,
         onToggleFullscreenCam = viewModel::toggleFullscreenCam,
+        onSelectVisorMode = viewModel::setVisorMode,
         onTestFleetLinks = viewModel::testFleetLinks,
         onApplyEndpoints = viewModel::updateEndpoints,
         onDismissBanner = viewModel::dismissBanner,
@@ -244,6 +248,7 @@ fun RoverFleetRoot(
                             onTriggerEstop = callbacks.onTriggerEstop,
                             onEnterVrMode = { callbacks.onToggleVrMode(true) },
                             onToggleFullscreenCam = { callbacks.onToggleFullscreenCam(true) },
+                            onSelectVisorMode = callbacks.onSelectVisorMode,
                         ),
                     )
 
@@ -768,9 +773,15 @@ private fun FullscreenCameraOverlay(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Edge-to-Edge Camera Feed or High-Contrast Optical Reticle
+        // Edge-to-Edge 3D Digital Twin, Camera Feed, or High-Contrast Optical Reticle
         val bmp = uiState.cameraBitmap
-        if (bmp != null) {
+        val showTwin3d = uiState.visorMode == VisorMode.TWIN_3D
+        if (showTwin3d) {
+            Rover3dDigitalTwinView(
+                uiState = uiState,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = "Fullscreen Rover Optical Feed",
@@ -812,6 +823,21 @@ private fun FullscreenCameraOverlay(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.clickable {
+                        callbacks.onSelectVisorMode(if (showTwin3d) VisorMode.CAM else VisorMode.TWIN_3D)
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = SlateGlass,
+                    border = BorderStroke(1.dp, accent),
+                ) {
+                    Text(
+                        text = if (showTwin3d) "CAM" else "3D",
+                        style = AetherHudLabel.copy(fontSize = 10.sp),
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
                 Surface(
                     modifier = Modifier.clickable { callbacks.onToggleVrMode(true) },
                     shape = RoundedCornerShape(999.dp),

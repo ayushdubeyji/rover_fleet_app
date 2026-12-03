@@ -25,6 +25,7 @@ import com.roverfleet.app.model.Rover2wdTuning
 import com.roverfleet.app.model.RoverFleetUiState
 import com.roverfleet.app.model.RoverType
 import com.roverfleet.app.model.TofViewMode
+import com.roverfleet.app.model.VisorMode
 import com.roverfleet.app.model.validateMapResolution
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -883,6 +884,10 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setTofViewMode(mode: TofViewMode) {
         _uiState.update { it.copy(tofViewMode = mode) }
+    }
+
+    fun setVisorMode(mode: VisorMode) {
+        _uiState.update { it.copy(visorMode = mode) }
     }
 
     fun toggleFullscreenCam(open: Boolean) {
