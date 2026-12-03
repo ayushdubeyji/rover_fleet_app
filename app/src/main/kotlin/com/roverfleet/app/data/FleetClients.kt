@@ -15,7 +15,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -228,6 +234,72 @@ object FleetHttpHelper {
                 if (!resp.isSuccessful) error("HTTP ${resp.code}: $text")
                 text
             }
+        }
+    }
+}
+
+data class DiscoveredHub(
+    val host: String,
+    val httpPort: Int,
+    val vioPort: Int,
+    val roverIp: String,
+    val roverConnected: Boolean,
+)
+
+object FleetLanDiscovery {
+    fun discoverDashboardHub(discoveryPort: Int = 14552, timeoutMs: Int = 900): DiscoveredHub? {
+        val probe = "ROVER2WD_DISCOVER".toByteArray(Charsets.UTF_8)
+        val targets = linkedSetOf<InetAddress>()
+        runCatching { targets.add(InetAddress.getByName("255.255.255.255")) }
+        runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                for (addr in iface.interfaceAddresses) {
+                    val bcast = addr.broadcast ?: continue
+                    targets.add(bcast)
+                }
+            }
+        }
+        val socket = try {
+            DatagramSocket().apply {
+                broadcast = true
+                soTimeout = timeoutMs
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        return try {
+            for (dest in targets) {
+                runCatching { socket.send(DatagramPacket(probe, probe.size, dest, discoveryPort)) }
+            }
+            val deadlineNs = System.nanoTime() + timeoutMs.toLong() * 1_000_000L
+            val buf = ByteArray(1024)
+            while (System.nanoTime() < deadlineNs) {
+                val pkt = DatagramPacket(buf, buf.size)
+                try {
+                    socket.receive(pkt)
+                } catch (_: SocketTimeoutException) {
+                    break
+                } catch (_: Exception) {
+                    break
+                }
+                val text = String(pkt.data, 0, pkt.length, Charsets.UTF_8).trim()
+                val obj = runCatching { JSONObject(text) }.getOrNull() ?: continue
+                if (obj.optString("service") != "rover2wd_dashboard") continue
+                val host = pkt.address?.hostAddress?.takeIf { it.isNotBlank() } ?: continue
+                return DiscoveredHub(
+                    host = host,
+                    httpPort = obj.optInt("http_port", 8080),
+                    vioPort = obj.optInt("vio_port", 8443),
+                    roverIp = obj.optString("rover_ip", ""),
+                    roverConnected = obj.optBoolean("rover_connected", false),
+                )
+            }
+            null
+        } finally {
+            runCatching { socket.close() }
         }
     }
 }

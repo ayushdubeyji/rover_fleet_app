@@ -71,7 +71,7 @@ data class EndpointConfig(
     val vioHubHost: String = "localhost",
     val vioHubHttpPort: Int = 8443,
     val vioHubHttpsPort: Int = 8444,
-    val demoMode: Boolean = true,
+    val demoMode: Boolean = false,
 ) {
     val rover2wdWsUrl: String
         get() = "ws://${rover2wdHost.trim()}:$rover2wdPort/ws"
