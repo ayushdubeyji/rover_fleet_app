@@ -386,7 +386,7 @@ private fun LandscapeGamingCockpit(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         QuickTacticalButton("360° Scan", Icons.Rounded.Radar, accent, uiState.rover2wd.spin360Active, actions.onScan360)
                         QuickTacticalButton("Zero Odom", Icons.Rounded.RestartAlt, CloudSlate, false, actions.onZeroOdom)
-                        if (uiState.rover2wd.estopActive || uiState.rover2wd.mode == 6) {
+                        if (uiState.rover2wd.estopActive || uiState.rover2wd.mode == 255) {
                             QuickTacticalButton("Clear Stop", Icons.Rounded.Shield, SageMint, true, actions.onClearEstop)
                         } else {
                             QuickTacticalButton("Tuning", Icons.Rounded.Tune, CloudSlate, false) {
@@ -421,7 +421,8 @@ private fun ModeSelectorStrip(
         if (uiState.activeRover == RoverType.ROVER_2WD) {
             val modes = listOf(
                 0 to "Manual",
-                1 to "S-Curve",
+                1 to "Auto S-Curve",
+                6 to "Auto Map",
                 2 to "Eyes-Closed",
                 3 to "Auto-Nav",
                 5 to "Table Guard",

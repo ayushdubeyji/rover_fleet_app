@@ -298,7 +298,7 @@ data class RoverFleetUiState(
 
     val isEstopActive: Boolean
         get() = when (activeRover) {
-            RoverType.ROVER_2WD -> rover2wd.estopActive || rover2wd.mode == 6
+            RoverType.ROVER_2WD -> rover2wd.estopActive || rover2wd.mode == 255
             RoverType.MECANUM -> mecanum.mode == 0 && !mecanum.crashProtOn
         }
 }

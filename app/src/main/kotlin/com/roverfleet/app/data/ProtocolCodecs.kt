@@ -21,7 +21,8 @@ object Rover2wdCodec {
         3 to "ROS2_NAV",
         4 to "BENCH_TEST",
         5 to "TABLE",
-        6 to "ESTOP",
+        6 to "AUTO_MAP",
+        255 to "ESTOP",
     )
 
     fun parseTelemetry(jsonText: String, current: Rover2wdState): Rover2wdState? {
@@ -119,7 +120,7 @@ object Rover2wdCodec {
             useMag = statusObj?.optBoolean("use_mag", current.useMag) ?: current.useMag,
             espnowReady = obj.optBoolean("espnow_ready", statusObj?.optBoolean("espnow_ready", current.espnowReady) ?: current.espnowReady),
             encDual = statusObj?.optBoolean("enc_dual", current.encDual) ?: current.encDual,
-            estopActive = statusObj?.optBoolean("estop_active", modeVal == 6) ?: (modeVal == 6),
+            estopActive = statusObj?.optBoolean("estop_active", modeVal == 255) ?: (modeVal == 255),
             spin360Active = statusObj?.optBoolean("spin_360_active", current.spin360Active) ?: current.spin360Active,
             leftTicks = encObj?.optLong("left_ticks", current.leftTicks) ?: current.leftTicks,
             rightTicks = encObj?.optLong("right_ticks", current.rightTicks) ?: current.rightTicks,

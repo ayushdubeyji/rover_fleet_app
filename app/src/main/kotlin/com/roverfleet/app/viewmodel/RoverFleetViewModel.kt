@@ -607,14 +607,15 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
             cur.copy(
                 rover2wd = cur.rover2wd.copy(
                     mode = modeId,
-                    estopActive = modeId == 6,
+                    estopActive = modeId == 255,
                     modeName = when (modeId) {
                         0 -> "MANUAL"
                         1 -> "HIGH_SPEED_SCURVE"
                         2 -> "SEMI_AUTO_ASSIST"
                         3 -> "ROS2_NAV"
                         5 -> "TABLE"
-                        6 -> "ESTOP"
+                        6 -> "AUTO_MAP"
+                        255 -> "ESTOP"
                         else -> "MODE_$modeId"
                     },
                 ),
@@ -662,7 +663,7 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
             RoverType.ROVER_2WD -> {
                 _uiState.update { cur ->
                     cur.copy(
-                        rover2wd = cur.rover2wd.copy(estopActive = true, mode = 6, modeName = "ESTOP", linearVelMps = 0f, angularVelRadps = 0f),
+                        rover2wd = cur.rover2wd.copy(estopActive = true, mode = 255, modeName = "ESTOP", linearVelMps = 0f, angularVelRadps = 0f),
                         statusBanner = "E-STOP LATCHED on Rover 2WD",
                     )
                 }
