@@ -149,6 +149,7 @@ data class Rover2wdState(
     val pitchDeg: Float = 0f,
     val yawDeg: Float = 0f,
     val tofGridMm: List<Int> = List(64) { 1800 },
+    val tofYawDeg: Float = 0f,
     val clearLeftMm: Int = 1420,
     val clearCenterMm: Int = 1650,
     val clearRightMm: Int = 1380,

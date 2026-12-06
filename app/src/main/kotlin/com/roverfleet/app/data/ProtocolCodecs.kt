@@ -22,6 +22,7 @@ object Rover2wdCodec {
         4 to "BENCH_TEST",
         5 to "TABLE",
         6 to "AUTO_MAP",
+        7 to "ANIMAL",
         255 to "ESTOP",
     )
 
@@ -130,6 +131,7 @@ object Rover2wdCodec {
             pitchDeg = rpyObj?.optDouble("pitch", current.pitchDeg.toDouble())?.toFloat() ?: current.pitchDeg,
             yawDeg = rpyObj?.optDouble("yaw", current.yawDeg.toDouble())?.toFloat() ?: current.yawDeg,
             tofGridMm = tofGrid,
+            tofYawDeg = obj.optDouble("tof_yaw_deg", current.tofYawDeg.toDouble()).toFloat(),
             clearLeftMm = clearObj?.optInt("left", current.clearLeftMm) ?: current.clearLeftMm,
             clearCenterMm = clearObj?.optInt("center", current.clearCenterMm) ?: current.clearCenterMm,
             clearRightMm = clearObj?.optInt("right", current.clearRightMm) ?: current.clearRightMm,
@@ -173,6 +175,11 @@ object Rover2wdCodec {
     fun setModeCmd(mode: Int): String = JSONObject()
         .put("cmd", "set_mode")
         .put("mode", mode)
+        .toString()
+
+    fun setTofYawCmd(yawDeg: Float): String = JSONObject()
+        .put("cmd", "set_tof_yaw")
+        .put("tof_yaw_deg", yawDeg.toDouble())
         .toString()
 
     fun simpleCmd(cmd: String): String = JSONObject().put("cmd", cmd).toString()

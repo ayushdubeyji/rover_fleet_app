@@ -223,7 +223,7 @@ private fun PortraitCockpit(
                             accent = CloudSlate,
                             onClick = actions.onZeroOdom,
                         )
-                        if (uiState.rover2wd.estopActive || uiState.rover2wd.mode == 6) {
+                        if (uiState.rover2wd.estopActive || uiState.rover2wd.mode == 255) {
                             Button(
                                 onClick = actions.onClearEstop,
                                 colors = ButtonDefaults.buttonColors(containerColor = SageMint, contentColor = VoidMist),
@@ -423,6 +423,7 @@ private fun ModeSelectorStrip(
                 0 to "Manual",
                 1 to "Auto S-Curve",
                 6 to "Auto Map",
+                7 to "Animal",
                 2 to "Eyes-Closed",
                 3 to "Auto-Nav",
                 5 to "Table Guard",
@@ -431,7 +432,7 @@ private fun ModeSelectorStrip(
                 ModePill(
                     label = label,
                     selected = uiState.rover2wd.mode == id,
-                    accent = accent,
+                    accent = if (id == 7) SageMint else accent,
                     onClick = { actions.onSet2wdMode(id) },
                 )
             }

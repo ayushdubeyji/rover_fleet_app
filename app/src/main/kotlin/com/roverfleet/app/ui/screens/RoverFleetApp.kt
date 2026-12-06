@@ -123,6 +123,7 @@ data class FleetScreenCallbacks(
     val onOpenArCoreSheet: (Boolean) -> Unit = {},
     val onUpdate2wdTuning: ((Rover2wdTuning) -> Rover2wdTuning) -> Unit = {},
     val onSwitch2wdRuntime: (String) -> Unit = {},
+    val onToggle2wdTofFlip: () -> Unit = {},
     val onUpdateMecanumSpeed: (Int) -> Unit = {},
     val onUpdateMecanumTrims: (Int, Int, Int) -> Unit = { _, _, _ -> },
     val onUpdateGimbal: (Int, Int) -> Unit = { _, _ -> },
@@ -166,6 +167,7 @@ fun RoverFleetApp(viewModel: RoverFleetViewModel) {
         onOpenArCoreSheet = viewModel::toggleArCoreSheet,
         onUpdate2wdTuning = viewModel::update2wdTuning,
         onSwitch2wdRuntime = viewModel::switch2wdRuntime,
+        onToggle2wdTofFlip = viewModel::toggle2wdTofFlip,
         onUpdateMecanumSpeed = viewModel::updateMecanumSpeed,
         onUpdateMecanumTrims = viewModel::updateMecanumTrims,
         onUpdateGimbal = viewModel::updateGimbal,
@@ -278,6 +280,7 @@ fun RoverFleetRoot(
                         actions = TuneAndLinkActions(
                             onUpdate2wdTuning = callbacks.onUpdate2wdTuning,
                             onSwitch2wdRuntime = callbacks.onSwitch2wdRuntime,
+                            onToggle2wdTofFlip = callbacks.onToggle2wdTofFlip,
                             onUpdateMecanumSpeed = callbacks.onUpdateMecanumSpeed,
                             onUpdateMecanumTrims = callbacks.onUpdateMecanumTrims,
                             onUpdateGimbal = callbacks.onUpdateGimbal,
@@ -947,13 +950,14 @@ private fun FullscreenCameraOverlay(
             } else {
                 Column(
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.width(138.dp),
                 ) {
                     VrControlPill("360° SCAN", accent, uiState.rover2wd.spin360Active, Modifier.fillMaxWidth(), callbacks.onScan360)
                     VrControlPill("S-CURVE", accent, uiState.rover2wd.mode == 1, Modifier.fillMaxWidth()) { callbacks.onSet2wdMode(1) }
+                    VrControlPill("ANIMAL", SageMint, uiState.rover2wd.mode == 7, Modifier.fillMaxWidth()) { callbacks.onSet2wdMode(7) }
                     VrControlPill("AUTO-NAV", SageMint, uiState.rover2wd.mode == 3, Modifier.fillMaxWidth()) { callbacks.onSet2wdMode(3) }
-                    if (uiState.rover2wd.estopActive || uiState.rover2wd.mode == 6) {
+                    if (uiState.rover2wd.estopActive || uiState.rover2wd.mode == 255) {
                         VrControlPill("CLR E-STOP", SageMint, true, Modifier.fillMaxWidth(), callbacks.onClearEstop)
                     } else {
                         VrControlPill("MANUAL", accent, uiState.rover2wd.mode == 0, Modifier.fillMaxWidth()) { callbacks.onSet2wdMode(0) }

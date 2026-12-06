@@ -59,6 +59,7 @@ import kotlin.math.roundToInt
 data class TuneAndLinkActions(
     val onUpdate2wdTuning: ((Rover2wdTuning) -> Rover2wdTuning) -> Unit,
     val onSwitch2wdRuntime: (String) -> Unit,
+    val onToggle2wdTofFlip: () -> Unit = {},
     val onUpdateMecanumSpeed: (Int) -> Unit,
     val onUpdateMecanumTrims: (Int, Int, Int) -> Unit,
     val onUpdateGimbal: (Int, Int) -> Unit,
@@ -90,6 +91,7 @@ fun TuneAndLinkScreen(
                 accent = accent,
                 onUpdate = actions.onUpdate2wdTuning,
                 onSwitchRuntime = actions.onSwitch2wdRuntime,
+                onToggleTofFlip = actions.onToggle2wdTofFlip,
             )
         } else {
             MecanumTuningCard(
@@ -116,6 +118,7 @@ private fun Rover2wdTuningCard(
     accent: Color,
     onUpdate: ((Rover2wdTuning) -> Rover2wdTuning) -> Unit,
     onSwitchRuntime: (String) -> Unit,
+    onToggleTofFlip: () -> Unit = {},
 ) {
     val t = state.tuning
     GlassPanel(modifier = Modifier.fillMaxWidth(), accentRim = accent) {
@@ -237,6 +240,7 @@ private fun Rover2wdTuningCard(
             ToggleRow("Mag Yaw Fusion (false = 6-DOF Damped)", t.useMagnetometer, accent) { chk -> onUpdate { it.copy(useMagnetometer = chk) } }
             ToggleRow("Single Encoder Mirror", t.singleEncoder, accent) { chk -> onUpdate { it.copy(singleEncoder = chk) } }
             ToggleRow("I2C Fast Mode+ 1 MHz", t.i2c1Mhz, accent) { chk -> onUpdate { it.copy(i2c1Mhz = chk) } }
+            ToggleRow("ToF Mount Flip 180°", state.tofYawDeg >= 90f, accent) { onToggleTofFlip() }
 
             // 2WD Runtime Transport Mode Switcher
             Text("2WD TRANSPORT BRIDGE", style = AetherHudLabel.copy(fontSize = 9.5.sp), color = DuskSlate)

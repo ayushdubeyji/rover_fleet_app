@@ -166,4 +166,42 @@ class ProtocolCodecsTest {
         assertEquals(1000, p2)
         assertEquals(2000, t2)
     }
+
+    @Test
+    fun rover2wdSupportsAnimalModeAndTofYaw() {
+        val animalTelemetry = """
+            {
+              "type": "telemetry",
+              "connected": true,
+              "seq": 55,
+              "mode": 7,
+              "tof_yaw_deg": 180.0
+            }
+        """.trimIndent()
+        val parsedAnimal = Rover2wdCodec.parseTelemetry(animalTelemetry, Rover2wdState())!!
+        assertEquals(7, parsedAnimal.mode)
+        assertEquals("ANIMAL", parsedAnimal.modeName)
+        assertFalse(parsedAnimal.estopActive)
+        assertEquals(180f, parsedAnimal.tofYawDeg, 1e-4f)
+
+        val autoMapTelemetry = """
+            {
+              "type": "telemetry",
+              "connected": true,
+              "seq": 56,
+              "mode": 6
+            }
+        """.trimIndent()
+        val parsedMap = Rover2wdCodec.parseTelemetry(autoMapTelemetry, Rover2wdState())!!
+        assertEquals("AUTO_MAP", parsedMap.modeName)
+        assertFalse(parsedMap.estopActive)
+
+        val modeCmdObj = JSONObject(Rover2wdCodec.setModeCmd(7))
+        assertEquals("set_mode", modeCmdObj.getString("cmd"))
+        assertEquals(7, modeCmdObj.getInt("mode"))
+
+        val tofCmdObj = JSONObject(Rover2wdCodec.setTofYawCmd(180f))
+        assertEquals("set_tof_yaw", tofCmdObj.getString("cmd"))
+        assertEquals(180.0, tofCmdObj.getDouble("tof_yaw_deg"), 1e-4)
+    }
 }

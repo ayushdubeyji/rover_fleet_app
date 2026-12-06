@@ -321,6 +321,14 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
                             var nextGoal = r2.navGoal
                             val (v, w) = when {
                                 r2.spin360Active -> 0f to 1.65f
+                                !manualActive && r2.mode == 7 -> {
+                                    val cycle = phase % 9f
+                                    if (cycle < 5.5f) {
+                                        0.24f to sin(phase * 1.1f) * 0.75f
+                                    } else {
+                                        0f to sin(phase * 2.4f) * 1.05f
+                                    }
+                                }
                                 !manualActive && nextGoal != null -> {
                                     val dx = nextGoal.x - r2.poseX
                                     val dy = nextGoal.y - r2.poseY
@@ -615,6 +623,7 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
                         3 -> "ROS2_NAV"
                         5 -> "TABLE"
                         6 -> "AUTO_MAP"
+                        7 -> "ANIMAL"
                         255 -> "ESTOP"
                         else -> "MODE_$modeId"
                     },
@@ -875,7 +884,18 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun resetSharedMap() {
-        val cfg = _uiState.value.endpoints
+        val state = _uiState.value
+        val cfg = state.endpoints
+        if (state.activeRover == RoverType.ROVER_2WD) {
+            _uiState.update { cur ->
+                cur.copy(
+                    rover2wd = cur.rover2wd.copy(breadcrumbs = emptyList(), navGoal = null),
+                )
+            }
+            if (!cfg.demoMode) {
+                rover2wdWs.send(Rover2wdCodec.simpleCmd("clear_map"))
+            }
+        }
         if (cfg.demoMode) {
             _uiState.update { cur ->
                 cur.copy(
@@ -891,6 +911,19 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         postBanner("Shared Home Map reset requested")
+    }
+
+    fun toggle2wdTofFlip() {
+        val nextYaw = if (_uiState.value.rover2wd.tofYawDeg >= 90f) 0f else 180f
+        _uiState.update { cur ->
+            cur.copy(
+                rover2wd = cur.rover2wd.copy(tofYawDeg = nextYaw),
+                statusBanner = "2WD ToF mount yaw set to ${nextYaw.roundToInt()}°",
+            )
+        }
+        if (!_uiState.value.endpoints.demoMode) {
+            rover2wdWs.send(Rover2wdCodec.setTofYawCmd(nextYaw))
+        }
     }
 
     fun update2wdTuning(transform: (Rover2wdTuning) -> Rover2wdTuning) {
