@@ -121,6 +121,7 @@ data class Rover2wdTuning(
 
 data class Rover2wdState(
     val connected: Boolean = false,
+    val hubConnected: Boolean = false,
     val seq: Long = 0L,
     val runtimeMode: String = "udp_live",
     val serialPort: String? = null,
@@ -289,7 +290,7 @@ data class RoverFleetUiState(
 ) {
     val activeConnected: Boolean
         get() = when (activeRover) {
-            RoverType.ROVER_2WD -> rover2wd.connected || endpoints.demoMode
+            RoverType.ROVER_2WD -> rover2wd.hubConnected || rover2wd.connected || endpoints.demoMode
             RoverType.MECANUM -> mecanum.connected || endpoints.demoMode
         }
 

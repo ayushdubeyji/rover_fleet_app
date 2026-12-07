@@ -1,6 +1,7 @@
 package com.roverfleet.app.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,18 +14,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -485,12 +491,23 @@ fun CameraVisorCard(
     onSelectVisorMode: (VisorMode) -> Unit = {},
 ) {
     val accent = accentForRover(uiState.activeRover)
+    val haptics = rememberRoverHaptics()
     val shape = RoundedCornerShape(22.dp)
+    val bmp = uiState.cameraBitmap
+    var pipDismissed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(bmp == null) {
+        if (bmp == null) {
+            pipDismissed = false
+            if (uiState.visorMode != VisorMode.TWIN_3D) {
+                onSelectVisorMode(VisorMode.TWIN_3D)
+            }
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
             .background(
                 Brush.verticalGradient(
                     listOf(Color(0xFF0A131F), Color(0xFF101F30), Color(0xFF0A121C)),
@@ -498,153 +515,159 @@ fun CameraVisorCard(
             )
             .border(1.dp, Brush.linearGradient(listOf(accent.copy(alpha = 0.45f), MistBorderBottom)), shape),
     ) {
-        val bmp = uiState.cameraBitmap
-        val showTwin3d = uiState.visorMode == VisorMode.TWIN_3D
-        if (showTwin3d) {
-            Rover3dDigitalTwinView(
-                uiState = uiState,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (bmp != null) {
+        val showCameraFull = bmp != null && uiState.visorMode == VisorMode.CAM
+        if (bmp != null && uiState.visorMode == VisorMode.CAM) {
             Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = "Live Rover Camera Feed",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(shape),
             )
         } else {
-            // Serene Optical Visor HUD when camera is in standby / 2WD future cam mode
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val c = Offset(size.width / 2f, size.height / 2f)
-                val bracketLen = 14.dp.toPx()
-                val sidePad = 14.dp.toPx()
-                val topPad = 42.dp.toPx()
-                val botPad = 42.dp.toPx()
-                val bracketColor = accent.copy(alpha = 0.55f)
-                val sw = 1.4.dp.toPx()
-
-                // 4 corner optical reticle brackets (clear of top/bottom HUD pills)
-                drawLine(bracketColor, Offset(sidePad, topPad), Offset(sidePad + bracketLen, topPad), sw)
-                drawLine(bracketColor, Offset(sidePad, topPad), Offset(sidePad, topPad + bracketLen), sw)
-                drawLine(bracketColor, Offset(size.width - sidePad, topPad), Offset(size.width - sidePad - bracketLen, topPad), sw)
-                drawLine(bracketColor, Offset(size.width - sidePad, topPad), Offset(size.width - sidePad, topPad + bracketLen), sw)
-                drawLine(bracketColor, Offset(sidePad, size.height - botPad), Offset(sidePad + bracketLen, size.height - botPad), sw)
-                drawLine(bracketColor, Offset(sidePad, size.height - botPad), Offset(sidePad, size.height - botPad - bracketLen), sw)
-                drawLine(bracketColor, Offset(size.width - sidePad, size.height - botPad), Offset(size.width - sidePad - bracketLen, size.height - botPad), sw)
-                drawLine(bracketColor, Offset(size.width - sidePad, size.height - botPad), Offset(size.width - sidePad, size.height - botPad - bracketLen), sw)
-
-                // Artificial horizon & subtle center range ring
-                val pitchOffset = if (uiState.activeRover == RoverType.ROVER_2WD) {
-                    uiState.rover2wd.pitchDeg * 1.4f
-                } else {
-                    uiState.mecanum.pitchDeg * 1.4f
-                }
-                drawLine(
-                    color = accent.copy(alpha = 0.25f),
-                    start = Offset(c.x - 86.dp.toPx(), c.y + pitchOffset),
-                    end = Offset(c.x - 24.dp.toPx(), c.y + pitchOffset),
-                    strokeWidth = 1.2.dp.toPx(),
-                )
-                drawLine(
-                    color = accent.copy(alpha = 0.25f),
-                    start = Offset(c.x + 24.dp.toPx(), c.y + pitchOffset),
-                    end = Offset(c.x + 86.dp.toPx(), c.y + pitchOffset),
-                    strokeWidth = 1.2.dp.toPx(),
-                )
-                drawCircle(
-                    color = accent.copy(alpha = 0.24f),
-                    radius = 24.dp.toPx(),
-                    center = c,
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-                drawCircle(color = accent.copy(alpha = 0.8f), radius = 2.5.dp.toPx(), center = c)
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 10.dp, bottom = 38.dp, end = 98.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(SlateGlass)
-                    .border(0.6.dp, MistBorderBottom, RoundedCornerShape(999.dp))
-                    .clickable { onOpenCameraSetup() }
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            ) {
-                Icon(Icons.Rounded.Videocam, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
-                Text(
-                    text = uiState.cameraStatusLabel,
-                    style = AetherHudLabel.copy(fontSize = 8.8.sp),
-                    color = CloudSlate,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-            }
+            Rover3dDigitalTwinView(
+                uiState = uiState,
+                showControls = true,
+                onRequestFullscreen = {
+                    haptics.actionClick()
+                    onToggleFullscreen()
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
-        // Top HUD Overlay Pill Bar inside Optical Visor
+        // Top HUD Overlay Pill Bar inside 3D Twin Hero Card
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val leftTitle = if (uiState.activeRover == RoverType.MECANUM) {
+                if (bmp != null) "PI CAM · ${"%.1f".format(uiState.mecanum.piCamFps)} FPS"
+                else "3D · ${uiState.mecanum.modeName.uppercase()}"
+            } else {
+                val r2 = uiState.rover2wd
+                "3D · ${r2.modeName} · ${r2.clearCenterMm}mm"
+            }
             StatusPill(
-                text = if (uiState.activeRover == RoverType.MECANUM) {
-                    "PI CAM · ${"%.1f".format(uiState.mecanum.piCamFps)} FPS"
-                } else {
-                    "2WD VISOR · TOF ${uiState.rover2wd.clearCenterMm}mm"
+                text = leftTitle,
+                dotColor = when {
+                    bmp != null -> SageMint
+                    uiState.activeConnected -> SageMint
+                    else -> WarmSand
                 },
-                dotColor = if (bmp != null || uiState.endpoints.demoMode) SageMint else WarmSand,
             )
 
-            val frontRangeText = if (uiState.activeRover == RoverType.ROVER_2WD) {
-                "US 0°: ${uiState.rover2wd.frontUsMm}mm · 180°: ${uiState.rover2wd.rearUsMm}mm"
+            val rightText = if (uiState.activeRover == RoverType.ROVER_2WD) {
+                val pose = uiState.activePose
+                "X ${"%.1f".format(pose.first)} Y ${"%.1f".format(pose.second)} · ${"%.0f".format(pose.third)}°"
             } else {
                 "TOF F:${uiState.mecanum.tofFrontMm} · R:${uiState.mecanum.tofRearMm}mm"
             }
-            StatusPill(text = frontRangeText, dotColor = accent)
+            StatusPill(text = rightText, dotColor = accent)
         }
 
-        // Bottom-left pose & heading overlay + 3D/CAM + VR + FULL toggles
-        val pose = uiState.activePose
+        // Conditional Camera Viewfinder Popup ONLY when a live camera feed is actually detected
+        if (bmp != null && !showCameraFull && !pipDismissed) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 42.dp, end = 10.dp)
+                    .width(126.dp)
+                    .aspectRatio(16f / 10f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF070D18))
+                    .border(1.2.dp, SageMint.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptics.actionClick()
+                        onSelectVisorMode(VisorMode.CAM)
+                    },
+            ) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Detected Camera Feed PiP",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "LIVE CAM",
+                        style = AetherHudLabel.copy(fontSize = 7.2.sp),
+                        color = SageMint,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(SlateGlass)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Hide Camera PiP",
+                        tint = MistWhite,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(SlateGlass)
+                            .clickable { pipDismissed = true }
+                            .padding(2.dp),
+                    )
+                }
+            }
+        }
+
+        // Top-right quick utility pills below header (CAM swap only when camera feed detected, MAP & GAME)
         Row(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp),
+                .align(Alignment.TopEnd)
+                .padding(top = if (bmp != null && !showCameraFull && !pipDismissed) 124.dp else 40.dp, end = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (bmp != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (showCameraFull) accent.copy(alpha = 0.30f) else SlateGlass)
+                        .border(1.dp, accent.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
+                        .clickable {
+                            haptics.actionClick()
+                            onSelectVisorMode(if (showCameraFull) VisorMode.TWIN_3D else VisorMode.CAM)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = if (showCameraFull) "3D" else "CAM",
+                        style = AetherHudLabel.copy(fontSize = 9.sp),
+                        color = if (showCameraFull) MistWhite else accent,
+                        maxLines = 1,
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(SlateGlass)
-                    .border(0.8.dp, MistBorderBottom, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = "X ${"%.2f".format(pose.first)} · Y ${"%.2f".format(pose.second)} · ${"%.0f".format(pose.third)}°",
-                    style = AetherMetricSmall.copy(fontSize = 11.5.sp),
-                    color = MistWhite,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (showTwin3d) accent.copy(alpha = 0.30f) else SlateGlass)
-                    .border(1.dp, accent.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
+                    .border(1.dp, MistBorderBottom, RoundedCornerShape(10.dp))
                     .clickable {
-                        onSelectVisorMode(if (showTwin3d) VisorMode.CAM else VisorMode.TWIN_3D)
+                        haptics.actionClick()
+                        onOpenFullMap()
                     }
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = if (showTwin3d) "CAM" else "3D",
-                    style = AetherHudLabel.copy(fontSize = 10.sp),
-                    color = if (showTwin3d) MistWhite else accent,
+                    text = "MAP",
+                    style = AetherHudLabel.copy(fontSize = 9.sp),
+                    color = MistWhite,
                     maxLines = 1,
                 )
             }
@@ -653,57 +676,19 @@ fun CameraVisorCard(
                     .clip(RoundedCornerShape(10.dp))
                     .background(accent.copy(alpha = 0.28f))
                     .border(1.dp, accent.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
-                    .clickable { onEnterVrMode() }
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .clickable {
+                        haptics.actionClick()
+                        onEnterVrMode()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = "VR",
-                    style = AetherHudLabel.copy(fontSize = 10.sp),
+                    style = AetherHudLabel.copy(fontSize = 9.sp),
                     color = MistWhite,
                     maxLines = 1,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SlateGlass)
-                    .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                    .clickable { onToggleFullscreen() }
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = "FULL",
-                    style = AetherHudLabel.copy(fontSize = 10.sp),
-                    color = accent,
-                    maxLines = 1,
-                )
-            }
-        }
-
-        // Floating Mini Shared Home Map Radar (bottom-right, tap to expand)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(10.dp)
-                .size(82.dp)
-                .clickable { onOpenFullMap() },
-        ) {
-            SharedOccupancyMapCanvas(
-                uiState = uiState,
-                interactive = false,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Text(
-                text = "HOME",
-                style = AetherHudLabel.copy(fontSize = 7.sp),
-                color = MistWhite,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(SlateGlass)
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            )
         }
     }
 }

@@ -34,11 +34,23 @@
   const camera = new THREE.PerspectiveCamera(42, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.02, 25);
   camera.position.set(0.46, 0.38, 0.50);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
-  document.body.appendChild(renderer.domElement);
+  let renderer = null;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(Math.max(2, window.innerWidth), Math.max(2, window.innerHeight), false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+    document.body.appendChild(renderer.domElement);
+  } catch (err) {
+    console.error('WebGLRenderer init failed:', err);
+    const errDiv = document.createElement('div');
+    errDiv.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#ff7a1a;font:600 13px sans-serif;background:#070d18;padding:16px;text-align:center;';
+    errDiv.textContent = 'WebGL unavailable: ' + (err && err.message ? err.message : err);
+    document.body.appendChild(errDiv);
+    return;
+  }
 
   const controls = typeof THREE.OrbitControls === 'function'
     ? new THREE.OrbitControls(camera, renderer.domElement)
@@ -269,35 +281,79 @@
     ptGeo.attributes.color.needsUpdate = true;
   }
 
+  // Procedural instant chassis visible from frame 1 until GLB attaches
+  const fallbackChassis = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.45 });
+  const trimMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.25 });
+  const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.036, 0.21), hullMat);
+  deckMesh.position.y = 0.048;
+  fallbackChassis.add(deckMesh);
+  const trimStrip = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.008, 0.214), trimMat);
+  trimStrip.position.y = 0.068;
+  fallbackChassis.add(trimStrip);
+  const mast = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.08, 0.024), hullMat);
+  mast.position.set(0, 0.11, -0.045);
+  fallbackChassis.add(mast);
+  const wl = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.026, 20), wheelMat);
+  wl.rotation.z = Math.PI / 2;
+  wl.position.set(-0.082, 0.033, -0.02);
+  fallbackChassis.add(wl);
+  const wr = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.026, 20), wheelMat);
+  wr.rotation.z = Math.PI / 2;
+  wr.position.set(0.082, 0.033, -0.02);
+  fallbackChassis.add(wr);
+  roverGroup.add(fallbackChassis);
+
   const models = { '2wd': null, mecanum: null };
+  const modelLoading = { '2wd': false, mecanum: false };
   let activeProfile = '';
   const loader = new THREE.GLTFLoader();
 
   async function ensureModel(profile) {
     const key = profile === 'mecanum' ? 'mecanum' : '2wd';
-    if (activeProfile === key && models[key]) return;
+    trimMat.color.setHex(key === 'mecanum' ? 0xa855f7 : 0xff7a1a);
+    nose.material.color.setHex(key === 'mecanum' ? 0xa855f7 : 0xff7a1a);
+    if (activeProfile === key && (models[key] || modelLoading[key])) return;
     activeProfile = key;
     if (models['2wd']) models['2wd'].visible = key === '2wd';
     if (models.mecanum) models.mecanum.visible = key === 'mecanum';
-    if (models[key]) return;
+    if (models[key]) {
+      fallbackChassis.visible = false;
+      return;
+    }
+    fallbackChassis.visible = true;
+    if (modelLoading[key]) return;
+    modelLoading[key] = true;
 
     if (typeof MeshoptDecoder !== 'undefined' && MeshoptDecoder.ready) {
-      try { await MeshoptDecoder.ready; loader.setMeshoptDecoder(MeshoptDecoder); } catch {}
+      try { await MeshoptDecoder.ready; loader.setMeshoptDecoder(MeshoptDecoder); } catch (e) { console.error('MeshoptDecoder err:', e); }
     }
     const url = key === 'mecanum' ? '/assets/rover_model.glb' : '/assets/rover2wd_model.glb';
-    loader.load(url, (gltf) => {
-      const m = gltf.scene;
-      if (key === 'mecanum') m.rotation.y = -Math.PI / 2;
-      m.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(m);
-      const ctr = box.getCenter(new THREE.Vector3());
-      m.position.x -= ctr.x;
-      m.position.z -= ctr.z;
-      m.position.y -= box.min.y;
-      m.visible = activeProfile === key;
-      models[key] = m;
-      roverGroup.add(m);
-    });
+    loader.load(
+      url,
+      (gltf) => {
+        modelLoading[key] = false;
+        const m = gltf.scene;
+        m.rotation.y = key === 'mecanum' ? (-Math.PI / 2) : Math.PI;
+        m.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(m);
+        const ctr = box.getCenter(new THREE.Vector3());
+        m.position.x -= ctr.x;
+        m.position.z -= ctr.z;
+        m.position.y -= box.min.y;
+        m.visible = activeProfile === key;
+        models[key] = m;
+        roverGroup.add(m);
+        if (activeProfile === key) fallbackChassis.visible = false;
+        console.log('GLB_LOADED', key);
+      },
+      undefined,
+      (err) => {
+        modelLoading[key] = false;
+        console.error('GLB load failed (' + url + '):', err);
+      },
+    );
   }
 
   let camPreset = 'follow';
@@ -522,17 +578,42 @@
     }
   };
 
-  window.addEventListener('resize', () => {
-    camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+  let lastVpW = 0;
+  let lastVpH = 0;
+  let loggedReady = false;
+  function syncViewportSize() {
+    const w = Math.max(window.innerWidth || 0, document.documentElement.clientWidth || 0);
+    const h = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0);
+    if (w > 4 && h > 4 && (w !== lastVpW || h !== lastVpH)) {
+      lastVpW = w;
+      lastVpH = h;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      if (!loggedReady) {
+        loggedReady = true;
+        console.log('TWIN_READY', w, h);
+      }
+    }
+  }
+  window.addEventListener('resize', syncViewportSize);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(syncViewportSize).observe(document.body);
+  }
 
   function renderLoop() {
     requestAnimationFrame(renderLoop);
+    syncViewportSize();
     roverGroup.position.lerp(desiredPos, 0.22);
     roverGroup.quaternion.slerp(targetQuat, 0.28);
     world3dGroup.position.lerp(desiredWorldOffset, 0.22);
+    if (worldFollowPos) {
+      grid.position.set(Math.round(roverGroup.position.x), 0, Math.round(roverGroup.position.z));
+    } else {
+      grid.position.set(0, 0, 0);
+    }
     if (controls) {
       if (camPreset === 'follow' || camPreset === 'top') {
         const prevTx = controls.target.x;
@@ -551,6 +632,7 @@
     renderer.render(scene, camera);
   }
 
+  syncViewportSize();
   ensureModel('2wd');
   updateTof64(null);
   applyCamPreset('follow');

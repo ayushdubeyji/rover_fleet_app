@@ -5,6 +5,9 @@ import android.graphics.BitmapFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -36,12 +39,12 @@ class ReconnectingWebSocket(
     @Volatile
     private var targetUrl: String = ""
 
-    fun connect(url: String) {
-        if (loopJob != null && url == targetUrl) return
+    fun connect(url: String, forceReconnect: Boolean = false) {
+        if (!forceReconnect && loopJob != null && url == targetUrl && activeSocket.get() != null) return
         disconnect()
         targetUrl = url
         loopJob = scope.launch(Dispatchers.IO) {
-            var backoffMs = 1000L
+            var backoffMs = 800L
             while (isActive) {
                 var openLatch = true
                 val latch = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -49,14 +52,14 @@ class ReconnectingWebSocket(
                     Request.Builder().url(targetUrl).build()
                 } catch (_: IllegalArgumentException) {
                     onStatusChange(false)
-                    delay(4000L)
+                    delay(2500L)
                     continue
                 }
                 val ws = client.newWebSocket(
                     request,
                     object : WebSocketListener() {
                         override fun onOpen(webSocket: WebSocket, response: Response) {
-                            backoffMs = 1000L
+                            backoffMs = 800L
                             onStatusChange(true)
                         }
 
@@ -88,7 +91,7 @@ class ReconnectingWebSocket(
                     activeSocket.compareAndSet(ws, null)
                 }
                 delay(backoffMs)
-                backoffMs = (backoffMs * 2L).coerceAtMost(6000L)
+                backoffMs = (backoffMs * 2L).coerceAtMost(3000L)
             }
         }
     }
@@ -212,6 +215,14 @@ object FleetHttpHelper {
         .retryOnConnectionFailure(true)
         .build()
 
+    fun createWsClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(3000, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(3000, TimeUnit.MILLISECONDS)
+        .pingInterval(10, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
     fun postJson(client: OkHttpClient, url: String, jsonBody: String): Result<String> {
         return runCatching {
             val req = Request.Builder()
@@ -300,6 +311,52 @@ object FleetLanDiscovery {
             null
         } finally {
             runCatching { socket.close() }
+        }
+    }
+
+    fun localIpv4Prefix(): String? {
+        return runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    val ip = addr.hostAddress ?: continue
+                    if (addr.isLoopbackAddress || ip.contains(':')) continue
+                    val parts = ip.split('.')
+                    if (parts.size == 4 && (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172."))) {
+                        return "${parts[0]}.${parts[1]}.${parts[2]}."
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    suspend fun scanSubnetForDashboard(httpClient: OkHttpClient, port: Int = 8080): String? {
+        val prefix = localIpv4Prefix() ?: return null
+        val fastClient = httpClient.newBuilder()
+            .connectTimeout(450, TimeUnit.MILLISECONDS)
+            .readTimeout(650, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+        val orderedLastOctets = (100..125) + (1..20) + (126..254) + (21..99)
+        return coroutineScope {
+            for (batch in orderedLastOctets.chunked(24)) {
+                val found = batch.map { oct ->
+                    async(Dispatchers.IO) {
+                        val host = "$prefix$oct"
+                        val res = FleetHttpHelper.getJson(fastClient, "http://$host:$port/api/health")
+                        val body = res.getOrNull() ?: return@async null
+                        val obj = runCatching { JSONObject(body) }.getOrNull() ?: return@async null
+                        if (obj.optBoolean("ok", false) && obj.has("runtime_mode")) host else null
+                    }
+                }.awaitAll().firstOrNull { it != null }
+                if (found != null) return@coroutineScope found
+            }
+            null
         }
     }
 }

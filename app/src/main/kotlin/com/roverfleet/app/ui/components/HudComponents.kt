@@ -24,6 +24,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,12 +37,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -175,27 +176,33 @@ fun TacticalThumbstick(
     size: Dp = 148.dp,
     allowY: Boolean = true,
     allowX: Boolean = true,
+    gameStyle: Boolean = false,
+    axisHint: String? = null,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = rememberRoverHaptics()
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
     var active by remember { mutableStateOf(false) }
+    var lastDetentRing by remember { mutableIntStateOf(0) }
+    var lastRimHapticMs by remember { mutableLongStateOf(0L) }
+    var normVec by remember { mutableStateOf(Offset.Zero) }
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (gameStyle) 4.dp else 6.dp),
     ) {
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
                 .pointerInput(allowX, allowY) {
-                    val maxRadius = (this.size.width.coerceAtMost(this.size.height) * 0.34f)
+                    val maxRadius = (this.size.width.coerceAtMost(this.size.height) * 0.35f)
                         .coerceAtLeast(24f)
                     detectDragGestures(
                         onDragStart = {
                             active = true
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            lastDetentRing = 0
+                            haptics.stickEngage()
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
@@ -204,25 +211,51 @@ fun TacticalThumbstick(
                                 y = if (allowY) knobOffset.y + dragAmount.y else 0f,
                             )
                             val dist = hypot(next.x, next.y)
-                            val clamped = if (dist > maxRadius && dist > 0f) {
+                            val hitRim = dist >= maxRadius
+                            val clamped = if (hitRim && dist > 0f) {
                                 Offset(next.x / dist * maxRadius, next.y / dist * maxRadius)
                             } else {
                                 next
                             }
                             knobOffset = clamped
-                            onVectorChange(
-                                (clamped.x / maxRadius).coerceIn(-1f, 1f),
-                                (-clamped.y / maxRadius).coerceIn(-1f, 1f),
-                            )
+                            val nx = (clamped.x / maxRadius).coerceIn(-1f, 1f)
+                            val ny = (-clamped.y / maxRadius).coerceIn(-1f, 1f)
+                            normVec = Offset(nx, ny)
+                            val mag = hypot(nx, ny).coerceIn(0f, 1f)
+                            val ring = when {
+                                mag >= 0.95f -> 3
+                                mag >= 0.66f -> 2
+                                mag >= 0.33f -> 1
+                                else -> 0
+                            }
+                            if (ring != lastDetentRing) {
+                                if (ring == 3 && hitRim) {
+                                    val nowMs = System.currentTimeMillis()
+                                    if (nowMs - lastRimHapticMs > 180L) {
+                                        lastRimHapticMs = nowMs
+                                        haptics.stickBoundary()
+                                    }
+                                } else if (ring > 0) {
+                                    haptics.stickDetent(ring)
+                                }
+                                lastDetentRing = ring
+                            }
+                            onVectorChange(nx, ny)
                         },
                         onDragEnd = {
                             active = false
                             knobOffset = Offset.Zero
+                            normVec = Offset.Zero
+                            lastDetentRing = 0
+                            haptics.stickRelease()
                             onVectorChange(0f, 0f)
                         },
                         onDragCancel = {
                             active = false
                             knobOffset = Offset.Zero
+                            normVec = Offset.Zero
+                            lastDetentRing = 0
+                            haptics.stickRelease()
                             onVectorChange(0f, 0f)
                         },
                     )
@@ -231,12 +264,16 @@ fun TacticalThumbstick(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 val outerR = this.size.minDimension * 0.47f
-                val midR = this.size.minDimension * 0.31f
-                val maxTravel = this.size.minDimension * 0.34f
+                val ring66 = outerR * 0.66f
+                val ring33 = outerR * 0.33f
+                val maxTravel = this.size.minDimension * 0.35f
 
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = if (active) 0.14f else 0.06f), InnerWell),
+                        colors = listOf(
+                            accent.copy(alpha = if (active) (if (gameStyle) 0.22f else 0.14f) else (if (gameStyle) 0.10f else 0.06f)),
+                            if (gameStyle) Color(0x99070D18) else InnerWell,
+                        ),
                         center = center,
                         radius = outerR,
                     ),
@@ -244,59 +281,63 @@ fun TacticalThumbstick(
                     center = center,
                 )
                 drawCircle(
-                    color = accent.copy(alpha = if (active) 0.55f else 0.25f),
+                    color = accent.copy(alpha = if (active) 0.78f else (if (gameStyle) 0.42f else 0.25f)),
                     radius = outerR,
                     center = center,
-                    style = Stroke(width = 1.4.dp.toPx()),
+                    style = Stroke(width = if (gameStyle) 1.8.dp.toPx() else 1.4.dp.toPx()),
                 )
-                drawCircle(
-                    color = MistBorderBottom,
-                    radius = midR,
-                    center = center,
-                    style = Stroke(width = 0.8.dp.toPx()),
-                )
+                if (gameStyle) {
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                    drawCircle(color = accent.copy(alpha = 0.22f), radius = ring66, center = center, style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                    drawCircle(color = MistBorderBottom, radius = ring33, center = center, style = Stroke(width = 0.8.dp.toPx()))
+                } else {
+                    drawCircle(color = MistBorderBottom, radius = ring66, center = center, style = Stroke(width = 0.8.dp.toPx()))
+                }
 
-                // Cardinal ticks
+                // Cardinal ticks (filtered for constrained axes)
                 for (deg in 0 until 360 step 90) {
+                    if (!allowY && (deg == 90 || deg == 270)) continue
+                    if (!allowX && (deg == 0 || deg == 180)) continue
                     val rad = Math.toRadians(deg.toDouble())
-                    val p0 = Offset(center.x + cos(rad).toFloat() * (outerR - 6.dp.toPx()), center.y + sin(rad).toFloat() * (outerR - 6.dp.toPx()))
+                    val p0 = Offset(center.x + cos(rad).toFloat() * (outerR - 7.dp.toPx()), center.y + sin(rad).toFloat() * (outerR - 7.dp.toPx()))
                     val p1 = Offset(center.x + cos(rad).toFloat() * outerR, center.y + sin(rad).toFloat() * outerR)
-                    drawLine(accent.copy(alpha = 0.45f), p0, p1, strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(accent.copy(alpha = if (gameStyle) 0.70f else 0.45f), p0, p1, strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
                 }
 
                 // Active thrust vector arc
-                val mag = hypot(knobOffset.x, knobOffset.y) / maxTravel
-                if (mag > 0.06f) {
+                val mag = (hypot(knobOffset.x, knobOffset.y) / maxTravel).coerceIn(0f, 1f)
+                if (mag > 0.05f) {
                     val angleDeg = Math.toDegrees(atan2(knobOffset.y.toDouble(), knobOffset.x.toDouble())).toFloat()
+                    val sweep = if (gameStyle) 36f + mag * 48f else 52f
                     drawArc(
-                        color = accent.copy(alpha = 0.85f),
-                        startAngle = angleDeg - 26f,
-                        sweepAngle = 52f,
+                        color = accent.copy(alpha = 0.92f),
+                        startAngle = angleDeg - sweep * 0.5f,
+                        sweepAngle = sweep,
                         useCenter = false,
                         topLeft = Offset(center.x - outerR, center.y - outerR),
                         size = Size(outerR * 2f, outerR * 2f),
-                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+                        style = Stroke(width = if (gameStyle) 3.8.dp.toPx() else 3.dp.toPx(), cap = StrokeCap.Round),
                     )
                     drawLine(
-                        color = accent.copy(alpha = 0.40f),
+                        color = accent.copy(alpha = if (gameStyle) 0.58f else 0.40f),
                         start = center,
                         end = center + knobOffset,
-                        strokeWidth = 2.dp.toPx(),
+                        strokeWidth = if (gameStyle) 2.5.dp.toPx() else 2.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                 }
 
-                // Knob puck
+                // Knob puck with game glow halo
                 val puckCenter = center + knobOffset
-                val puckR = this.size.minDimension * 0.165f
+                val puckR = this.size.minDimension * if (gameStyle) 0.175f else 0.165f
                 drawCircle(
-                    color = accent.copy(alpha = if (active) 0.28f else 0.15f),
-                    radius = puckR + 5.dp.toPx(),
+                    color = accent.copy(alpha = if (active) (if (gameStyle) 0.36f else 0.28f) else 0.16f),
+                    radius = puckR + (if (gameStyle) 7.dp.toPx() else 5.dp.toPx()),
                     center = puckCenter,
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF263B50), Color(0xFF142130)),
+                        colors = listOf(Color(0xFF2B445E), Color(0xFF101B29)),
                         center = puckCenter,
                         radius = puckR,
                     ),
@@ -304,22 +345,31 @@ fun TacticalThumbstick(
                     center = puckCenter,
                 )
                 drawCircle(
-                    color = if (active) accent else accent.copy(alpha = 0.72f),
+                    color = if (active) accent else accent.copy(alpha = 0.78f),
                     radius = puckR,
                     center = puckCenter,
-                    style = Stroke(width = 1.8.dp.toPx()),
+                    style = Stroke(width = 2.dp.toPx()),
                 )
                 drawCircle(
-                    color = accent,
-                    radius = 3.5.dp.toPx(),
+                    color = if (active) MistWhite else accent,
+                    radius = 3.8.dp.toPx(),
                     center = puckCenter,
                 )
             }
         }
+        val pctLabel = if (gameStyle) {
+            val dom = if (!allowY) normVec.x else if (!allowX) normVec.y else hypot(normVec.x, normVec.y).let { m -> if (normVec.y < -0.05f) -m else m }
+            val pct = (dom * 100f).toInt().coerceIn(-100, 100)
+            val txt = if (active && kotlin.math.abs(pct) >= 3) "${if (pct >= 0) "+" else ""}$pct%" else (axisHint ?: title)
+            txt.uppercase()
+        } else {
+            title.uppercase()
+        }
         Text(
-            text = title.uppercase(),
-            style = AetherHudLabel.copy(fontSize = 9.5.sp),
-            color = CloudSlate,
+            text = pctLabel,
+            style = AetherHudLabel.copy(fontSize = if (gameStyle) 9.sp else 9.5.sp),
+            color = if (active && gameStyle) accent else CloudSlate,
+            maxLines = 1,
         )
     }
 }

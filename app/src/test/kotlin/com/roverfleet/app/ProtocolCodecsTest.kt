@@ -183,6 +183,7 @@ class ProtocolCodecsTest {
         assertEquals(7, parsedAnimal.mode)
         assertEquals("ANIMAL", parsedAnimal.modeName)
         assertFalse(parsedAnimal.estopActive)
+        assertFalse(parsedAnimal.hubConnected)
         assertEquals(180f, parsedAnimal.tofYawDeg, 1e-4f)
         assertEquals(240, parsedAnimal.surfelCount)
 

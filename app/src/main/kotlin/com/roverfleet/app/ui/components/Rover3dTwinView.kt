@@ -2,6 +2,12 @@ package com.roverfleet.app.ui.components
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.util.Log
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -31,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,12 +73,15 @@ private fun mimeTypeForAsset(path: String): String = when {
     else -> "application/octet-stream"
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun Rover3dDigitalTwinView(
     uiState: RoverFleetUiState,
     modifier: Modifier = Modifier,
     showControls: Boolean = false,
+    camPresetOverride: String? = null,
+    showLayersOverride: Boolean? = null,
+    onRequestFullscreen: (() -> Unit)? = null,
 ) {
     val accent = accentForRover(uiState.activeRover)
     if (LocalInspectionMode.current) {
@@ -198,6 +208,18 @@ fun Rover3dDigitalTwinView(
     }
 
     val scene3dPayload = uiState.rover2wd.scene3dJson
+    val effectiveCam = camPresetOverride ?: camPreset
+    val effectiveWalls = showLayersOverride ?: showWalls
+    val effectiveMesh = showLayersOverride ?: showMesh
+    val effectiveDepth = showLayersOverride ?: showDepth
+
+    val latestPayload by rememberUpdatedState(payloadJson)
+    val latestScene3d by rememberUpdatedState(scene3dPayload)
+    val latestActiveRover by rememberUpdatedState(uiState.activeRover)
+    val latestCam by rememberUpdatedState(effectiveCam)
+    val latestWalls by rememberUpdatedState(effectiveWalls)
+    val latestMesh by rememberUpdatedState(effectiveMesh)
+    val latestDepth by rememberUpdatedState(effectiveDepth)
 
     LaunchedEffect(webViewRef, payloadJson) {
         val wv = webViewRef ?: return@LaunchedEffect
@@ -217,13 +239,13 @@ fun Rover3dDigitalTwinView(
         }
     }
 
-    LaunchedEffect(webViewRef, camPreset) {
-        webViewRef?.evaluateJavascript("window.setTwinCam && window.setTwinCam('$camPreset');", null)
+    LaunchedEffect(webViewRef, effectiveCam) {
+        webViewRef?.evaluateJavascript("window.setTwinCam && window.setTwinCam('$effectiveCam');", null)
     }
 
-    LaunchedEffect(webViewRef, showWalls, showMesh, showDepth) {
+    LaunchedEffect(webViewRef, effectiveWalls, effectiveMesh, effectiveDepth) {
         webViewRef?.evaluateJavascript(
-            "window.setTwinLayers && window.setTwinLayers({walls:$showWalls,mesh:$showMesh,depth:$showDepth});",
+            "window.setTwinLayers && window.setTwinLayers({walls:$effectiveWalls,mesh:$effectiveMesh,depth:$effectiveDepth});",
             null,
         )
     }
@@ -242,13 +264,30 @@ fun Rover3dDigitalTwinView(
     ) {
         AndroidView(
             factory = { ctx ->
+                WebView.setWebContentsDebuggingEnabled(true)
                 WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     setBackgroundColor(android.graphics.Color.parseColor("#070D18"))
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.allowFileAccess = false
                     settings.cacheMode = WebSettings.LOAD_NO_CACHE
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    setOnTouchListener { v, ev ->
+                        if (ev.action == MotionEvent.ACTION_DOWN || ev.action == MotionEvent.ACTION_MOVE) {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        false
+                    }
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                            Log.d("Rover3dTwin", "${msg.messageLevel()}: ${msg.message()} (L${msg.lineNumber()})")
+                            return true
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView,
@@ -261,22 +300,32 @@ fun Rover3dDigitalTwinView(
                             val rel = path.removePrefix("/assets/").trimStart('/')
                             return try {
                                 val stream = ctx.assets.open(rel)
-                                WebResourceResponse(mimeTypeForAsset(rel), "UTF-8", stream)
-                            } catch (_: Throwable) {
+                                val enc = if (rel.endsWith(".glb", ignoreCase = true)) null else "UTF-8"
+                                WebResourceResponse(
+                                    mimeTypeForAsset(rel),
+                                    enc,
+                                    200,
+                                    "OK",
+                                    mapOf("Access-Control-Allow-Origin" to "*"),
+                                    stream,
+                                )
+                            } catch (e: Throwable) {
+                                Log.e("Rover3dTwin", "Failed opening asset $rel", e)
                                 null
                             }
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {
                             super.onPageFinished(view, url)
-                            view.evaluateJavascript("window.setTwinCam && window.setTwinCam('$camPreset');", null)
+                            view.evaluateJavascript("window.setTwinCam && window.setTwinCam('$latestCam');", null)
                             view.evaluateJavascript(
-                                "window.setTwinLayers && window.setTwinLayers({walls:$showWalls,mesh:$showMesh,depth:$showDepth});",
+                                "window.setTwinLayers && window.setTwinLayers({walls:$latestWalls,mesh:$latestMesh,depth:$latestDepth});",
                                 null,
                             )
-                            view.evaluateJavascript("window.updateTwin && window.updateTwin($payloadJson);", null)
-                            if (uiState.activeRover == RoverType.ROVER_2WD && !scene3dPayload.isNullOrBlank()) {
-                                view.evaluateJavascript("window.updateScene3d && window.updateScene3d($scene3dPayload);", null)
+                            view.evaluateJavascript("window.updateTwin && window.updateTwin($latestPayload);", null)
+                            val s3d = latestScene3d
+                            if (latestActiveRover == RoverType.ROVER_2WD && !s3d.isNullOrBlank()) {
+                                view.evaluateJavascript("window.updateScene3d && window.updateScene3d($s3d);", null)
                             }
                         }
                     }
@@ -300,7 +349,7 @@ fun Rover3dDigitalTwinView(
                 listOf("follow" to "FOLLOW", "orbit" to "ORBIT", "top" to "TOP", "fpv" to "FPV").forEach { (id, lbl) ->
                     TwinHudChip(
                         label = lbl,
-                        active = camPreset == id,
+                        active = effectiveCam == id,
                         accent = accent,
                         onClick = { camPreset = id },
                     )
@@ -312,6 +361,9 @@ fun Rover3dDigitalTwinView(
                 }
                 TwinHudChip("RST", false, CloudSlate) {
                     webViewRef?.evaluateJavascript("window.resetTwinCam && window.resetTwinCam();", null)
+                }
+                onRequestFullscreen?.let { onFs ->
+                    TwinHudChip("GAMEPAD", false, accent) { onFs() }
                 }
             }
         }

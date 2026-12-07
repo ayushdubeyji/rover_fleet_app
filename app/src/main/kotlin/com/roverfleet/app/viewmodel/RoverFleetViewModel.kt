@@ -51,19 +51,34 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
 
     private val prefs = application.getSharedPreferences("aether_rover_prefs", Context.MODE_PRIVATE)
     private val httpClient = FleetHttpHelper.createClient()
+    private val wsClient = FleetHttpHelper.createWsClient()
 
     private val initialEndpoints = loadSavedEndpoints()
     private val _uiState = MutableStateFlow(
-        SampleFleetData.sampleUiState().copy(
-            endpoints = initialEndpoints,
-            invertVrPan = prefs.getBoolean("vr_inv_pan", false),
-            invertVrTilt = prefs.getBoolean("vr_inv_tilt", false),
-            cameraStatusLabel = if (initialEndpoints.demoMode) {
-                "CAM STANDBY · DEMO OPTICAL HUD"
+        SampleFleetData.sampleUiState().let { base ->
+            val cleanR2 = if (initialEndpoints.demoMode) {
+                base.rover2wd
             } else {
-                "CONNECTING TO LAN..."
-            },
-        ),
+                base.rover2wd.copy(connected = false, hubConnected = false)
+            }
+            val cleanMec = if (initialEndpoints.demoMode) {
+                base.mecanum
+            } else {
+                base.mecanum.copy(connected = false)
+            }
+            base.copy(
+                endpoints = initialEndpoints,
+                rover2wd = cleanR2,
+                mecanum = cleanMec,
+                invertVrPan = prefs.getBoolean("vr_inv_pan", false),
+                invertVrTilt = prefs.getBoolean("vr_inv_tilt", false),
+                cameraStatusLabel = if (initialEndpoints.demoMode) {
+                    "CAM STANDBY · DEMO OPTICAL HUD"
+                } else {
+                    "SCANNING LAN HUB..."
+                },
+            )
+        },
     )
     val uiState: StateFlow<RoverFleetUiState> = _uiState.asStateFlow()
 
@@ -82,16 +97,23 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private val rover2wdWs = ReconnectingWebSocket(
-        client = httpClient,
+        client = wsClient,
         scope = viewModelScope,
         onMessage = ::handleRover2wdMessage,
         onStatusChange = { connected ->
-            _uiState.update { it.copy(rover2wd = it.rover2wd.copy(connected = connected)) }
+            _uiState.update { cur ->
+                cur.copy(
+                    rover2wd = cur.rover2wd.copy(
+                        hubConnected = connected,
+                        connected = if (connected) cur.rover2wd.connected else false,
+                    ),
+                )
+            }
         },
     )
 
     private val mecanumWs = ReconnectingWebSocket(
-        client = httpClient,
+        client = wsClient,
         scope = viewModelScope,
         onMessage = ::handleMecanumMessage,
         onStatusChange = { connected ->
@@ -100,7 +122,7 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
     )
 
     private val vioMapWs = ReconnectingWebSocket(
-        client = httpClient,
+        client = wsClient,
         scope = viewModelScope,
         onMessage = ::handleVioMapMessage,
         onStatusChange = { connected ->
@@ -139,6 +161,16 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun onAppForegrounded() {
+        val cur = _uiState.value
+        if (cur.endpoints.demoMode) return
+        if (!cur.rover2wd.hubConnected) {
+            viewModelScope.launch(Dispatchers.IO) {
+                discoverAndConnectOnce(forceBanner = false)
+            }
+        }
+    }
+
     private fun startAutoDiscoveryLoop() {
         discoveryJob?.cancel()
         discoveryJob = viewModelScope.launch(Dispatchers.IO) {
@@ -146,11 +178,11 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
             while (isActive) {
                 val cur = _uiState.value
                 if (cur.endpoints.demoMode) break
-                if (!cur.rover2wd.connected || firstPass) {
+                if (!cur.rover2wd.hubConnected || firstPass) {
                     firstPass = false
                     discoverAndConnectOnce(forceBanner = false)
                 }
-                delay(6000L)
+                delay(3500L)
             }
         }
     }
@@ -159,7 +191,7 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
         val curCfg = _uiState.value.endpoints
         if (curCfg.demoMode) return false
 
-        val discovered = FleetLanDiscovery.discoverDashboardHub(14552, 900)
+        val discovered = FleetLanDiscovery.discoverDashboardHub(14552, 800)
         if (discovered != null) {
             val vioReachable = FleetHttpHelper.getJson(
                 httpClient,
@@ -172,11 +204,11 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
                 vioHubHttpPort = if (vioReachable) discovered.vioPort else curCfg.vioHubHttpPort,
                 demoMode = false,
             )
-            if (nextCfg != curCfg || !_uiState.value.rover2wd.connected) {
+            if (nextCfg != curCfg || !_uiState.value.rover2wd.hubConnected) {
                 saveEndpoints(nextCfg)
                 _uiState.update { it.copy(endpoints = nextCfg) }
-                connectAllLive(nextCfg)
-                if (forceBanner || nextCfg.rover2wdHost != curCfg.rover2wdHost || !_uiState.value.rover2wd.connected) {
+                connectAllLive(nextCfg, forceReconnect = !_uiState.value.rover2wd.hubConnected)
+                if (forceBanner || nextCfg.rover2wdHost != curCfg.rover2wdHost || !_uiState.value.rover2wd.hubConnected) {
                     postBanner("Auto-connected 2WD Hub @ ${discovered.host}:${discovered.httpPort}")
                 }
             }
@@ -185,9 +217,9 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
 
         val candidates = listOf(
             curCfg.rover2wdHost.trim(),
-            "localhost",
             "192.168.0.106",
             "192.168.0.105",
+            "localhost",
             "192.168.0.111",
         ).filter { it.isNotEmpty() }.distinct()
 
@@ -201,7 +233,7 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
                     if (ok) host else null
                 }
             }.firstNotNullOfOrNull { it.await() }
-        } ?: return false
+        } ?: FleetLanDiscovery.scanSubnetForDashboard(httpClient, curCfg.rover2wdPort) ?: return false
 
         val vioReachable = FleetHttpHelper.getJson(
             httpClient,
@@ -212,11 +244,11 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
             vioHubHost = if (vioReachable) matchedHost else curCfg.vioHubHost,
             demoMode = false,
         )
-        if (nextCfg != curCfg || !_uiState.value.rover2wd.connected) {
+        if (nextCfg != curCfg || !_uiState.value.rover2wd.hubConnected) {
             saveEndpoints(nextCfg)
             _uiState.update { it.copy(endpoints = nextCfg) }
-            connectAllLive(nextCfg)
-            if (forceBanner || nextCfg.rover2wdHost != curCfg.rover2wdHost || !_uiState.value.rover2wd.connected) {
+            connectAllLive(nextCfg, forceReconnect = !_uiState.value.rover2wd.hubConnected)
+            if (forceBanner || nextCfg.rover2wdHost != curCfg.rover2wdHost || !_uiState.value.rover2wd.hubConnected) {
                 postBanner("Auto-connected 2WD Hub @ $matchedHost:${curCfg.rover2wdPort}")
             }
         }
@@ -271,11 +303,11 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
             .apply()
     }
 
-    private fun connectAllLive(cfg: EndpointConfig) {
+    private fun connectAllLive(cfg: EndpointConfig, forceReconnect: Boolean = false) {
         stopDemoSimulation()
-        rover2wdWs.connect(cfg.rover2wdWsUrl)
-        mecanumWs.connect(cfg.mecanumWsUrl)
-        vioMapWs.connect(cfg.vioMapWsUrl)
+        rover2wdWs.connect(cfg.rover2wdWsUrl, forceReconnect = forceReconnect)
+        mecanumWs.connect(cfg.mecanumWsUrl, forceReconnect = forceReconnect)
+        vioMapWs.connect(cfg.vioMapWsUrl, forceReconnect = forceReconnect)
         startCameraForActiveRover(_uiState.value.activeRover, cfg)
     }
 
@@ -556,6 +588,24 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleArCoreSheet(open: Boolean) {
         _uiState.update { it.copy(showArCoreSheet = open) }
+    }
+
+    fun onDualJoystickInput(leftX: Float, leftY: Float, rightX: Float, rightY: Float) {
+        val state = _uiState.value
+        when (state.activeRover) {
+            RoverType.ROVER_2WD -> {
+                val steer = if (abs(rightX) > 0.04f) rightX else (leftX * 0.85f)
+                onJoystickInput(xNorm = steer, yNorm = leftY, yawNorm = steer)
+            }
+
+            RoverType.MECANUM -> {
+                if (abs(rightY) > 0.14f) {
+                    val nextTilt = (state.mecanum.tiltUs - rightY * 18f).roundToInt().coerceIn(800, 2200)
+                    updateGimbal(state.mecanum.panUs, nextTilt)
+                }
+                onJoystickInput(xNorm = leftX, yNorm = leftY, yawNorm = rightX)
+            }
+        }
     }
 
     fun onJoystickInput(xNorm: Float, yNorm: Float, yawNorm: Float = xNorm) {
