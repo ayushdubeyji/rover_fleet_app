@@ -63,10 +63,73 @@
   rimViolet.position.set(0.2, 0.8, -2.2);
   scene.add(rimViolet);
 
-  const grid = new THREE.GridHelper(4.8, 48, 0xff7a1a, 0x1e293b);
+  const grid = new THREE.GridHelper(6.0, 60, 0xff7a1a, 0x1e293b);
   grid.material.transparent = true;
-  grid.material.opacity = 0.55;
-  scene.add(grid);
+  grid.material.opacity = 0.52;
+
+  const world3dGroup = new THREE.Group();
+  scene.add(world3dGroup);
+  world3dGroup.add(grid);
+
+  const walls3dGroup = new THREE.Group();
+  world3dGroup.add(walls3dGroup);
+  const wallGeomGroup = new THREE.Group();
+  walls3dGroup.add(wallGeomGroup);
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0x0ea5e9,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.34,
+    roughness: 0.38,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 0.62,
+  });
+  const wallEdgeMat = new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.92 });
+
+  const parallaxGeo = new THREE.BufferGeometry();
+  const parallaxPtsObj = new THREE.Points(
+    parallaxGeo,
+    new THREE.PointsMaterial({ color: 0x34d399, size: 0.024, transparent: true, opacity: 0.85, sizeAttenuation: true })
+  );
+  parallaxPtsObj.visible = false;
+  walls3dGroup.add(parallaxPtsObj);
+
+  const tsdfMeshGroup = new THREE.Group();
+  world3dGroup.add(tsdfMeshGroup);
+  const tsdfSurfaceMesh = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.45,
+      metalness: 0.08,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.86,
+    })
+  );
+  tsdfSurfaceMesh.visible = false;
+  tsdfMeshGroup.add(tsdfSurfaceMesh);
+
+  // 3D breadcrumb trail on floor
+  const trailGeo = new THREE.BufferGeometry();
+  const trailLine = new THREE.Line(
+    trailGeo,
+    new THREE.LineBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.88 })
+  );
+  trailLine.visible = false;
+  world3dGroup.add(trailLine);
+
+  // 3D Nav Goal beacon
+  const goalGroup = new THREE.Group();
+  const goalRingGeo = new THREE.RingGeometry(0.055, 0.085, 24);
+  goalRingGeo.rotateX(-Math.PI / 2);
+  goalGroup.add(new THREE.Mesh(goalRingGeo, new THREE.MeshBasicMaterial({ color: 0x2ee59d, transparent: true, opacity: 0.85, side: THREE.DoubleSide })));
+  const goalPin = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 10), new THREE.MeshBasicMaterial({ color: 0x2ee59d, transparent: true, opacity: 0.78 }));
+  goalPin.position.y = 0.11;
+  goalGroup.add(goalPin);
+  goalGroup.visible = false;
+  world3dGroup.add(goalGroup);
 
   const roverGroup = new THREE.Group();
   scene.add(roverGroup);
@@ -90,10 +153,14 @@
   const usFront = makeUsArc(-0.085, -Math.PI / 2);
   const usRear = makeUsArc(0.085, Math.PI / 2);
 
-  // 64-ray VL53L5CX frustum (mounted on front mast pointing -Z)
+  // 64-ray VL53L5CX frustum + 16x16 live depth surface (supports 180 deg mount flip)
+  const tofYawGroup = new THREE.Group();
+  tofYawGroup.position.set(0, 0.15, -0.032);
+  roverGroup.add(tofYawGroup);
+
   const tofRoot = new THREE.Group();
-  tofRoot.position.set(0, 0.15, -0.04);
-  roverGroup.add(tofRoot);
+  tofRoot.position.set(0, 0, -0.012);
+  tofYawGroup.add(tofRoot);
 
   const rayPos = new Float32Array(64 * 2 * 3);
   const rayCol = new Float32Array(64 * 2 * 3);
@@ -109,14 +176,75 @@
   ptGeo.setAttribute('color', new THREE.BufferAttribute(ptCol, 3));
   tofRoot.add(new THREE.Points(ptGeo, new THREE.PointsMaterial({ size: 0.016, vertexColors: true })));
 
+  // Smooth 16x16 interpolated depth surface mesh in ToF sensor frame
+  const depthMeshGeo = new THREE.BufferGeometry();
+  const depthMeshPos = new Float32Array(16 * 16 * 3);
+  const depthMeshCol = new Float32Array(16 * 16 * 3);
+  const depthCellM = new Float32Array(16 * 16);
+  const depthCellOk = new Uint8Array(16 * 16);
+  depthMeshGeo.setAttribute('position', new THREE.BufferAttribute(depthMeshPos, 3));
+  depthMeshGeo.setAttribute('color', new THREE.BufferAttribute(depthMeshCol, 3));
+  const depthMesh = new THREE.Mesh(
+    depthMeshGeo,
+    new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.46, side: THREE.DoubleSide, depthWrite: false })
+  );
+  depthMesh.visible = false;
+  tofRoot.add(depthMesh);
+
   const tanH = Math.tan((45 * Math.PI) / 360);
   const dirs = [];
   for (let r = 0; r < 8; r += 1) {
     const v = 1.0 - (2.0 * (r + 0.5)) / 8.0;
     for (let c = 0; c < 8; c += 1) {
       const u = (2.0 * (c + 0.5)) / 8.0 - 1.0;
-      dirs.push(new THREE.Vector3(u * tanH, v * tanH, -1.0).normalize());
+      dirs.push(new THREE.Vector3(u * tanH, v * tanH, -1.0));
     }
+  }
+  const depth16Dirs = [];
+  for (let r = 0; r < 16; r += 1) {
+    const v = 1.0 - (2.0 * (r + 0.5)) / 16.0;
+    for (let c = 0; c < 16; c += 1) {
+      const u = (2.0 * (c + 0.5)) / 16.0 - 1.0;
+      depth16Dirs.push(new THREE.Vector3(u * tanH, v * tanH, -1.0));
+    }
+  }
+
+  let showWalls3d = true;
+  let showTsdfSurface = true;
+  let showDepthMesh = true;
+
+  function syncTofYaw(deg) {
+    const n = Number.isFinite(Number(deg)) ? Number(deg) : 0;
+    const flipped = Math.abs(((n + 180) % 360) - 180) > 90;
+    tofYawGroup.rotation.y = flipped ? Math.PI : 0;
+  }
+
+  function clearGroupChildren(group) {
+    while (group.children.length > 0) {
+      const child = group.children.pop();
+      if (child.geometry) child.geometry.dispose();
+      if (child.children) {
+        child.children.forEach((sub) => { if (sub.geometry) sub.geometry.dispose(); });
+      }
+    }
+  }
+
+  function makeWallBlock(w) {
+    const x0 = Number(w.x0 || 0), y0 = Number(w.y0 || 0);
+    const x1 = Number(w.x1 || 0), y1 = Number(w.y1 || 0);
+    const z0 = Math.max(0.0, Number(w.z0 ?? 0.0));
+    const z1 = Math.max(z0 + 0.14, Number(w.z1 ?? 0.34));
+    const dx3 = -y1 - (-y0);
+    const dz3 = -x1 - (-x0);
+    const segLen = Math.hypot(dx3, dz3);
+    if (segLen < 0.08) return null;
+    const wallH = z1 - z0;
+    const boxGeo = new THREE.BoxGeometry(segLen, wallH, 0.045);
+    const mesh = new THREE.Mesh(boxGeo, wallMat);
+    mesh.position.set((-y0 - y1) * 0.5, z0 + wallH * 0.5, (-x0 - x1) * 0.5);
+    mesh.rotation.y = -Math.atan2(dz3, dx3);
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo), wallEdgeMat));
+    return mesh;
   }
 
   function updateTof64(arr) {
@@ -124,7 +252,7 @@
     for (let i = 0; i < 64; i += 1) {
       const mm = arr && i < arr.length ? arr[i] : 1800;
       const valid = mm > 15 && mm < 3950;
-      const d = valid ? Math.min(2.2, mm / 1000.0) : 0.0;
+      const d = valid ? Math.min(2.6, mm / 1000.0) : 0.0;
       const dir = dirs[i];
       const b = i * 6;
       rayPos[b] = 0; rayPos[b + 1] = 0; rayPos[b + 2] = 0;
@@ -172,23 +300,196 @@
     });
   }
 
+  let camPreset = 'follow';
+  let worldFollowPos = true;
   const targetEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   const targetQuat = new THREE.Quaternion();
+  const desiredPos = new THREE.Vector3(0, 0, 0);
+  const desiredWorldOffset = new THREE.Vector3(0, 0, 0);
+
+  function applyCamPreset(preset) {
+    camPreset = preset || 'follow';
+    worldFollowPos = camPreset === 'follow' || camPreset === 'top' || camPreset === 'fpv';
+    if (camPreset === 'orbit') {
+      camera.position.set(0.55, 0.50, 0.62);
+      if (controls) controls.target.set(0, 0.08, 0);
+    } else if (camPreset === 'follow') {
+      camera.position.set(roverGroup.position.x + 0.55, 0.46, roverGroup.position.z + 0.58);
+      if (controls) controls.target.set(roverGroup.position.x, 0.08, roverGroup.position.z);
+    } else if (camPreset === 'top') {
+      camera.position.set(roverGroup.position.x, 2.05, roverGroup.position.z + 0.02);
+      if (controls) controls.target.set(roverGroup.position.x, 0.08, roverGroup.position.z);
+    } else if (camPreset === 'fpv') {
+      camera.position.set(roverGroup.position.x, 0.28, roverGroup.position.z + 0.38);
+    }
+  }
+
+  window.setTwinCam = (preset) => applyCamPreset(preset);
+  window.resetTwinCam = () => applyCamPreset(camPreset);
+  window.setTwinLayers = (opts) => {
+    if (!opts) return;
+    if (opts.walls !== undefined) { showWalls3d = !!opts.walls; walls3dGroup.visible = showWalls3d; }
+    if (opts.mesh !== undefined) { showTsdfSurface = !!opts.mesh; tsdfMeshGroup.visible = showTsdfSurface && tsdfSurfaceMesh.visible; }
+    if (opts.depth !== undefined) { showDepthMesh = !!opts.depth; if (!showDepthMesh) depthMesh.visible = false; }
+  };
+
+  window.updateScene3d = (msg) => {
+    if (!msg) {
+      clearGroupChildren(wallGeomGroup);
+      parallaxPtsObj.visible = false;
+      tsdfSurfaceMesh.visible = false;
+      tsdfMeshGroup.visible = false;
+      depthMesh.visible = false;
+      return;
+    }
+    if (msg.tof_yaw_deg !== undefined) syncTofYaw(msg.tof_yaw_deg);
+
+    if (showWalls3d) {
+      clearGroupChildren(wallGeomGroup);
+      if (Array.isArray(msg.walls_3d)) {
+        msg.walls_3d.forEach((w) => {
+          const block = makeWallBlock(w);
+          if (block) wallGeomGroup.add(block);
+        });
+      }
+      if (Array.isArray(msg.parallax_pts) && msg.parallax_pts.length >= 1) {
+        const pts = msg.parallax_pts;
+        const isNested = Array.isArray(pts[0]);
+        const n = isNested ? pts.length : Math.floor(pts.length / 3);
+        const pos = new Float32Array(n * 3);
+        let validCount = 0;
+        for (let i = 0; i < n; i += 1) {
+          const rx = Number(isNested ? pts[i][0] : pts[i * 3]);
+          const ry = Number(isNested ? pts[i][1] : pts[i * 3 + 1]);
+          const rz = Number(isNested ? pts[i][2] : pts[i * 3 + 2]);
+          if (Number.isFinite(rx) && Number.isFinite(ry) && Number.isFinite(rz)) {
+            pos[validCount * 3] = -ry;
+            pos[validCount * 3 + 1] = rz;
+            pos[validCount * 3 + 2] = -rx;
+            validCount += 1;
+          }
+        }
+        if (validCount > 0) {
+          parallaxGeo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, validCount * 3), 3));
+          parallaxGeo.computeBoundingSphere();
+          parallaxPtsObj.visible = true;
+        } else {
+          parallaxPtsObj.visible = false;
+        }
+      } else {
+        parallaxPtsObj.visible = false;
+      }
+      walls3dGroup.visible = true;
+    } else {
+      walls3dGroup.visible = false;
+    }
+
+    if (showTsdfSurface && msg.tsdf_mesh && Array.isArray(msg.tsdf_mesh.v) && Array.isArray(msg.tsdf_mesh.i) && msg.tsdf_mesh.i.length >= 3) {
+      const rv = msg.tsdf_mesh.v;
+      const ri = msg.tsdf_mesh.i;
+      const nVerts = Math.floor(rv.length / 3);
+      const pos = new Float32Array(nVerts * 3);
+      const col = new Float32Array(nVerts * 3);
+      const cTmp = new THREE.Color();
+      for (let i = 0; i < nVerts; i += 1) {
+        const rx = Number(rv[i * 3] || 0);
+        const ry = Number(rv[i * 3 + 1] || 0);
+        const rz = Number(rv[i * 3 + 2] || 0);
+        pos[i * 3] = -ry;
+        pos[i * 3 + 1] = rz;
+        pos[i * 3 + 2] = -rx;
+        const hNorm = Math.max(0.0, Math.min(1.0, rz / 0.55));
+        cTmp.setHSL(0.54 - hNorm * 0.14, 0.78, 0.44 + hNorm * 0.18);
+        col[i * 3] = cTmp.r;
+        col[i * 3 + 1] = cTmp.g;
+        col[i * 3 + 2] = cTmp.b;
+      }
+      const nextGeo = new THREE.BufferGeometry();
+      nextGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      nextGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      nextGeo.setIndex(ri);
+      nextGeo.computeVertexNormals();
+      tsdfSurfaceMesh.geometry.dispose();
+      tsdfSurfaceMesh.geometry = nextGeo;
+      tsdfSurfaceMesh.visible = true;
+      tsdfMeshGroup.visible = true;
+    } else {
+      tsdfSurfaceMesh.visible = false;
+      tsdfMeshGroup.visible = false;
+    }
+
+    if (showDepthMesh && Array.isArray(msg.depth_16x16_mm) && msg.depth_16x16_mm.length === 256) {
+      const tmp = new THREE.Color();
+      let anyValid = false;
+      for (let i = 0; i < 256; i += 1) {
+        const mm = Number(msg.depth_16x16_mm[i] || 0);
+        const ok = mm >= 60 && mm < 3400;
+        const d = ok ? Math.min(2.6, mm / 1000.0) : 0.0;
+        depthCellOk[i] = ok ? 1 : 0;
+        depthCellM[i] = d;
+        if (ok) anyValid = true;
+        const dir = depth16Dirs[i];
+        depthMeshPos[i * 3] = dir.x * d;
+        depthMeshPos[i * 3 + 1] = dir.y * d;
+        depthMeshPos[i * 3 + 2] = dir.z * d;
+        tmp.setHex(!ok ? 0x0f172a : d < 0.3 ? 0xef4444 : d < 0.7 ? 0xf59e0b : d < 1.3 ? 0x10b981 : 0x38bdf8);
+        depthMeshCol[i * 3] = tmp.r;
+        depthMeshCol[i * 3 + 1] = tmp.g;
+        depthMeshCol[i * 3 + 2] = tmp.b;
+      }
+      const validTris = [];
+      for (let r = 0; r < 15; r += 1) {
+        for (let c = 0; c < 15; c += 1) {
+          const i0 = r * 16 + c, i1 = i0 + 1, i2 = (r + 1) * 16 + c, i3 = i2 + 1;
+          if (depthCellOk[i0] && depthCellOk[i1] && depthCellOk[i2]) {
+            if (Math.max(depthCellM[i0], depthCellM[i1], depthCellM[i2]) - Math.min(depthCellM[i0], depthCellM[i1], depthCellM[i2]) <= 0.35) {
+              validTris.push(i0, i2, i1);
+            }
+          }
+          if (depthCellOk[i1] && depthCellOk[i2] && depthCellOk[i3]) {
+            if (Math.max(depthCellM[i1], depthCellM[i2], depthCellM[i3]) - Math.min(depthCellM[i1], depthCellM[i2], depthCellM[i3]) <= 0.35) {
+              validTris.push(i1, i2, i3);
+            }
+          }
+        }
+      }
+      depthMeshGeo.setIndex(validTris);
+      depthMeshGeo.attributes.position.needsUpdate = true;
+      depthMeshGeo.attributes.color.needsUpdate = true;
+      depthMesh.visible = anyValid && validTris.length >= 3;
+    } else {
+      depthMesh.visible = false;
+    }
+  };
 
   window.updateTwin = (p) => {
     if (!p) return;
     ensureModel(p.rover);
+    const poseX = Number(p.poseX || 0);
+    const poseY = Number(p.poseY || 0);
     const pitchRad = ((Number(p.pitchDeg || 0)) * Math.PI) / 180;
     const rollRad = ((Number(p.rollDeg || 0)) * Math.PI) / 180;
-    const yawRad = ((Number(p.yawDeg || 0)) * Math.PI) / 180;
+    const yawRad = p.poseYawRad !== undefined ? Number(p.poseYawRad) : (((Number(p.yawDeg || 0)) * Math.PI) / 180);
+
+    if (worldFollowPos) {
+      desiredPos.set(-poseY, 0, -poseX);
+      desiredWorldOffset.set(0, 0, 0);
+    } else {
+      desiredPos.set(0, 0, 0);
+      desiredWorldOffset.set(poseY, 0, poseX);
+    }
+
     targetEuler.set(-pitchRad, yawRad, -rollRad, 'YXZ');
     targetQuat.setFromEuler(targetEuler);
 
     const isMec = p.rover === 'mecanum';
-    tofRoot.visible = !isMec;
-    if (!isMec && Array.isArray(p.tofMm)) {
-      updateTof64(p.tofMm);
-      tofRoot.rotation.x = (-Number(p.tofPitchDeg || 0) * Math.PI) / 180;
+    tofYawGroup.visible = !isMec;
+    if (!isMec) {
+      if (p.tofYawDeg !== undefined) syncTofYaw(p.tofYawDeg);
+      if (Array.isArray(p.tofMm)) {
+        updateTof64(p.tofMm);
+        tofRoot.rotation.x = (-Number(p.tofPitchDeg || 0) * Math.PI) / 180;
+      }
     }
 
     const fMm = Number(p.frontUsMm || 4000);
@@ -197,6 +498,28 @@
     usFront.material.opacity = fMm < 1500 ? 0.68 : 0.25;
     usRear.material.color.setHex(rMm < 220 ? 0xef4444 : rMm < 550 ? 0xff7a1a : 0x8b5cf6);
     usRear.material.opacity = rMm < 1500 ? 0.68 : 0.25;
+
+    if (Array.isArray(p.breadcrumbs) && p.breadcrumbs.length >= 2) {
+      const n = p.breadcrumbs.length;
+      const pts = new Float32Array(n * 3);
+      for (let i = 0; i < n; i += 1) {
+        pts[i * 3] = -Number(p.breadcrumbs[i][1] || 0);
+        pts[i * 3 + 1] = 0.015;
+        pts[i * 3 + 2] = -Number(p.breadcrumbs[i][0] || 0);
+      }
+      trailGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+      trailLine.material.color.setHex(isMec ? 0xa855f7 : 0xff7a1a);
+      trailLine.visible = true;
+    } else {
+      trailLine.visible = false;
+    }
+
+    if (p.navGoal && Number.isFinite(Number(p.navGoal.x)) && Number.isFinite(Number(p.navGoal.y))) {
+      goalGroup.position.set(-Number(p.navGoal.y), 0.012, -Number(p.navGoal.x));
+      goalGroup.visible = true;
+    } else {
+      goalGroup.visible = false;
+    }
   };
 
   window.addEventListener('resize', () => {
@@ -207,13 +530,30 @@
 
   function renderLoop() {
     requestAnimationFrame(renderLoop);
-    roverGroup.quaternion.slerp(targetQuat, 0.26);
-    if (controls) controls.update();
+    roverGroup.position.lerp(desiredPos, 0.22);
+    roverGroup.quaternion.slerp(targetQuat, 0.28);
+    world3dGroup.position.lerp(desiredWorldOffset, 0.22);
+    if (controls) {
+      if (camPreset === 'follow' || camPreset === 'top') {
+        const prevTx = controls.target.x;
+        const prevTz = controls.target.z;
+        controls.target.lerp(new THREE.Vector3(roverGroup.position.x, 0.08, roverGroup.position.z), 0.2);
+        camera.position.x += controls.target.x - prevTx;
+        camera.position.z += controls.target.z - prevTz;
+      } else if (camPreset === 'fpv') {
+        const back = new THREE.Vector3(0, 0.22, 0.42).applyQuaternion(roverGroup.quaternion);
+        const ahead = new THREE.Vector3(0, 0.08, -0.55).applyQuaternion(roverGroup.quaternion);
+        camera.position.lerp(roverGroup.position.clone().add(back), 0.18);
+        controls.target.lerp(roverGroup.position.clone().add(ahead), 0.25);
+      }
+      controls.update();
+    }
     renderer.render(scene, camera);
   }
 
   ensureModel('2wd');
   updateTof64(null);
+  applyCamPreset('follow');
   renderLoop();
 })();
 </script>

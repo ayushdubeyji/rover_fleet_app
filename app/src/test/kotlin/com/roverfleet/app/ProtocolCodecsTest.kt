@@ -175,7 +175,8 @@ class ProtocolCodecsTest {
               "connected": true,
               "seq": 55,
               "mode": 7,
-              "tof_yaw_deg": 180.0
+              "tof_yaw_deg": 180.0,
+              "surfel_count": 240
             }
         """.trimIndent()
         val parsedAnimal = Rover2wdCodec.parseTelemetry(animalTelemetry, Rover2wdState())!!
@@ -183,6 +184,7 @@ class ProtocolCodecsTest {
         assertEquals("ANIMAL", parsedAnimal.modeName)
         assertFalse(parsedAnimal.estopActive)
         assertEquals(180f, parsedAnimal.tofYawDeg, 1e-4f)
+        assertEquals(240, parsedAnimal.surfelCount)
 
         val autoMapTelemetry = """
             {

@@ -450,6 +450,19 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
 
+            "scene_3d" -> {
+                val tofYaw = obj.optDouble("tof_yaw_deg", Double.NaN)
+                _uiState.update { cur ->
+                    val nextYaw = if (tofYaw.isFinite()) tofYaw.toFloat() else cur.rover2wd.tofYawDeg
+                    cur.copy(
+                        rover2wd = cur.rover2wd.copy(
+                            scene3dJson = raw,
+                            tofYawDeg = nextYaw,
+                        ),
+                    )
+                }
+            }
+
             "map" -> {
                 val curState = _uiState.value
                 val curMap = curState.sharedMap
@@ -560,7 +573,10 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
 
         when (state.activeRover) {
             RoverType.ROVER_2WD -> {
-                val cmd = if (state.rover2wd.mode == 2) {
+                val r2Mode = state.rover2wd.mode
+                val inAutoMode = r2Mode == 1 || r2Mode == 3 || r2Mode == 5 || r2Mode == 6 || r2Mode == 7
+                if (isZero && inAutoMode) return
+                val cmd = if (r2Mode == 2) {
                     Rover2wdCodec.semiAutoDriveCmd(yNorm, -xNorm)
                 } else {
                     Rover2wdCodec.manualDriveCmd(yNorm, -xNorm)
@@ -889,7 +905,7 @@ class RoverFleetViewModel(application: Application) : AndroidViewModel(applicati
         if (state.activeRover == RoverType.ROVER_2WD) {
             _uiState.update { cur ->
                 cur.copy(
-                    rover2wd = cur.rover2wd.copy(breadcrumbs = emptyList(), navGoal = null),
+                    rover2wd = cur.rover2wd.copy(breadcrumbs = emptyList(), navGoal = null, scene3dJson = null, surfelCount = 0),
                 )
             }
             if (!cfg.demoMode) {

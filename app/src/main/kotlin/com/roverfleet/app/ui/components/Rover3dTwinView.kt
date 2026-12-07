@@ -7,15 +7,22 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,8 +44,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.roverfleet.app.model.RoverFleetUiState
 import com.roverfleet.app.model.RoverType
 import com.roverfleet.app.ui.theme.AetherHudLabel
+import com.roverfleet.app.ui.theme.CloudSlate
+import com.roverfleet.app.ui.theme.InnerWell
 import com.roverfleet.app.ui.theme.MistBorderBottom
 import com.roverfleet.app.ui.theme.MistWhite
+import com.roverfleet.app.ui.theme.SageMint
 import com.roverfleet.app.ui.theme.SlateGlass
 import com.roverfleet.app.ui.theme.accentForRover
 import kotlinx.coroutines.delay
@@ -61,6 +71,7 @@ private fun mimeTypeForAsset(path: String): String = when {
 fun Rover3dDigitalTwinView(
     uiState: RoverFleetUiState,
     modifier: Modifier = Modifier,
+    showControls: Boolean = false,
 ) {
     val accent = accentForRover(uiState.activeRover)
     if (LocalInspectionMode.current) {
@@ -110,44 +121,83 @@ fun Rover3dDigitalTwinView(
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var lastPushMs by remember { mutableLongStateOf(0L) }
+    var camPreset by remember { mutableStateOf("follow") }
+    var showWalls by remember { mutableStateOf(true) }
+    var showMesh by remember { mutableStateOf(true) }
+    var showDepth by remember { mutableStateOf(true) }
 
     val payloadJson = remember(
         uiState.activeRover,
+        uiState.rover2wd.poseX,
+        uiState.rover2wd.poseY,
+        uiState.rover2wd.poseYawRad,
         uiState.rover2wd.rollDeg,
         uiState.rover2wd.pitchDeg,
         uiState.rover2wd.yawDeg,
         uiState.rover2wd.frontUsMm,
         uiState.rover2wd.rearUsMm,
         uiState.rover2wd.tofGridMm,
+        uiState.rover2wd.tofYawDeg,
         uiState.rover2wd.tuning.tofPitchDeg,
+        uiState.rover2wd.breadcrumbs,
+        uiState.rover2wd.navGoal,
+        uiState.mecanum.poseX,
+        uiState.mecanum.poseY,
         uiState.mecanum.rollDeg,
         uiState.mecanum.pitchDeg,
         uiState.mecanum.poseYawDeg,
         uiState.mecanum.tofFrontMm,
         uiState.mecanum.tofRearMm,
+        uiState.mecanum.pathTrail,
     ) {
         val obj = JSONObject()
         if (uiState.activeRover == RoverType.ROVER_2WD) {
             val r2 = uiState.rover2wd
             obj.put("rover", "2wd")
+            obj.put("poseX", r2.poseX.toDouble())
+            obj.put("poseY", r2.poseY.toDouble())
+            obj.put("poseYawRad", r2.poseYawRad.toDouble())
             obj.put("rollDeg", r2.rollDeg.toDouble())
             obj.put("pitchDeg", r2.pitchDeg.toDouble())
             obj.put("yawDeg", r2.yawDeg.toDouble())
             obj.put("tofPitchDeg", r2.tuning.tofPitchDeg.toDouble())
+            obj.put("tofYawDeg", r2.tofYawDeg.toDouble())
             obj.put("frontUsMm", r2.frontUsMm)
             obj.put("rearUsMm", r2.rearUsMm)
             obj.put("tofMm", JSONArray(r2.tofGridMm))
+            if (r2.breadcrumbs.size >= 2) {
+                val arr = JSONArray()
+                r2.breadcrumbs.takeLast(140).forEach { (bx, by) ->
+                    arr.put(JSONArray().put(bx.toDouble()).put(by.toDouble()))
+                }
+                obj.put("breadcrumbs", arr)
+            }
+            r2.navGoal?.let { g ->
+                obj.put("navGoal", JSONObject().put("x", g.x.toDouble()).put("y", g.y.toDouble()))
+            }
         } else {
             val mec = uiState.mecanum
             obj.put("rover", "mecanum")
+            obj.put("poseX", mec.poseX.toDouble())
+            obj.put("poseY", mec.poseY.toDouble())
+            obj.put("poseYawRad", Math.toRadians(mec.poseYawDeg.toDouble()))
             obj.put("rollDeg", mec.rollDeg.toDouble())
             obj.put("pitchDeg", mec.pitchDeg.toDouble())
             obj.put("yawDeg", mec.poseYawDeg.toDouble())
             obj.put("frontUsMm", mec.tofFrontMm)
             obj.put("rearUsMm", mec.tofRearMm)
+            if (mec.pathTrail.size >= 2) {
+                val arr = JSONArray()
+                mec.pathTrail.takeLast(140).forEach { (bx, by) ->
+                    arr.put(JSONArray().put(bx.toDouble()).put(by.toDouble()))
+                }
+                obj.put("breadcrumbs", arr)
+            }
         }
         obj.toString()
     }
+
+    val scene3dPayload = uiState.rover2wd.scene3dJson
 
     LaunchedEffect(webViewRef, payloadJson) {
         val wv = webViewRef ?: return@LaunchedEffect
@@ -158,6 +208,26 @@ fun Rover3dDigitalTwinView(
         wv.evaluateJavascript("window.updateTwin && window.updateTwin($payloadJson);", null)
     }
 
+    LaunchedEffect(webViewRef, scene3dPayload, uiState.activeRover) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (uiState.activeRover == RoverType.ROVER_2WD && !scene3dPayload.isNullOrBlank()) {
+            wv.evaluateJavascript("window.updateScene3d && window.updateScene3d($scene3dPayload);", null)
+        } else {
+            wv.evaluateJavascript("window.updateScene3d && window.updateScene3d(null);", null)
+        }
+    }
+
+    LaunchedEffect(webViewRef, camPreset) {
+        webViewRef?.evaluateJavascript("window.setTwinCam && window.setTwinCam('$camPreset');", null)
+    }
+
+    LaunchedEffect(webViewRef, showWalls, showMesh, showDepth) {
+        webViewRef?.evaluateJavascript(
+            "window.setTwinLayers && window.setTwinLayers({walls:$showWalls,mesh:$showMesh,depth:$showDepth});",
+            null,
+        )
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             webViewRef?.destroy()
@@ -165,44 +235,109 @@ fun Rover3dDigitalTwinView(
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                setBackgroundColor(android.graphics.Color.parseColor("#070D18"))
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ): WebResourceResponse? {
-                        val uri: Uri = request.url
-                        if (uri.host != ASSET_HOST) return null
-                        val path = uri.path ?: return null
-                        if (!path.startsWith("/assets/")) return null
-                        val rel = path.removePrefix("/assets/").trimStart('/')
-                        return try {
-                            val stream = ctx.assets.open(rel)
-                            WebResourceResponse(mimeTypeForAsset(rel), "UTF-8", stream)
-                        } catch (_: Throwable) {
-                            null
-                        }
-                    }
-
-                    override fun onPageFinished(view: WebView, url: String?) {
-                        super.onPageFinished(view, url)
-                        view.evaluateJavascript("window.updateTwin && window.updateTwin($payloadJson);", null)
-                    }
-                }
-                loadUrl("https://$ASSET_HOST/assets/twin_viewer.html")
-                webViewRef = this
-            }
-        },
+    Box(
         modifier = modifier
             .fillMaxSize()
             .border(0.5.dp, MistBorderBottom, RoundedCornerShape(18.dp)),
-    )
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.parseColor("#070D18"))
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.allowFileAccess = false
+                    settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView,
+                            request: WebResourceRequest,
+                        ): WebResourceResponse? {
+                            val uri: Uri = request.url
+                            if (uri.host != ASSET_HOST) return null
+                            val path = uri.path ?: return null
+                            if (!path.startsWith("/assets/")) return null
+                            val rel = path.removePrefix("/assets/").trimStart('/')
+                            return try {
+                                val stream = ctx.assets.open(rel)
+                                WebResourceResponse(mimeTypeForAsset(rel), "UTF-8", stream)
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        }
+
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            super.onPageFinished(view, url)
+                            view.evaluateJavascript("window.setTwinCam && window.setTwinCam('$camPreset');", null)
+                            view.evaluateJavascript(
+                                "window.setTwinLayers && window.setTwinLayers({walls:$showWalls,mesh:$showMesh,depth:$showDepth});",
+                                null,
+                            )
+                            view.evaluateJavascript("window.updateTwin && window.updateTwin($payloadJson);", null)
+                            if (uiState.activeRover == RoverType.ROVER_2WD && !scene3dPayload.isNullOrBlank()) {
+                                view.evaluateJavascript("window.updateScene3d && window.updateScene3d($scene3dPayload);", null)
+                            }
+                        }
+                    }
+                    loadUrl("https://$ASSET_HOST/assets/twin_viewer.html")
+                    webViewRef = this
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (showControls) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("follow" to "FOLLOW", "orbit" to "ORBIT", "top" to "TOP", "fpv" to "FPV").forEach { (id, lbl) ->
+                    TwinHudChip(
+                        label = lbl,
+                        active = camPreset == id,
+                        accent = accent,
+                        onClick = { camPreset = id },
+                    )
+                }
+                if (uiState.activeRover == RoverType.ROVER_2WD) {
+                    TwinHudChip("WALLS", showWalls, SageMint) { showWalls = !showWalls }
+                    TwinHudChip("MESH", showMesh, SageMint) { showMesh = !showMesh }
+                    TwinHudChip("DEPTH", showDepth, SageMint) { showDepth = !showDepth }
+                }
+                TwinHudChip("RST", false, CloudSlate) {
+                    webViewRef?.evaluateJavascript("window.resetTwinCam && window.resetTwinCam();", null)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TwinHudChip(
+    label: String,
+    active: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.clickable { onClick() },
+        shape = RoundedCornerShape(999.dp),
+        color = if (active) accent.copy(alpha = 0.24f) else SlateGlass,
+        border = BorderStroke(0.9.dp, if (active) accent else MistBorderBottom),
+    ) {
+        Text(
+            text = label,
+            style = AetherHudLabel.copy(fontSize = 8.6.sp),
+            color = if (active) MistWhite else CloudSlate,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
 }

@@ -165,9 +165,25 @@ object SampleFleetData {
                 -0.02f to 0.06f,
                 0.22f to 0.08f,
             ),
+            surfelCount = 128,
+            scene3dJson = createSampleScene3dJson(),
             tuning = Rover2wdTuning(),
         )
     }
+
+    fun createSampleScene3dJson(): String = """
+        {
+          "type": "scene_3d",
+          "tof_yaw_deg": 0.0,
+          "walls_3d": [
+            {"x0": -1.4, "y0": -1.3, "x1": 1.6, "y1": -1.3, "z0": 0.0, "z1": 0.38},
+            {"x0": 1.6, "y0": -1.3, "x1": 1.6, "y1": 1.4, "z0": 0.0, "z1": 0.38},
+            {"x0": 1.6, "y0": 1.4, "x1": -1.4, "y1": 1.4, "z0": 0.0, "z1": 0.38},
+            {"x0": -1.4, "y0": 1.4, "x1": -1.4, "y1": -1.3, "z0": 0.0, "z1": 0.38},
+            {"x0": 0.65, "y0": -0.25, "x1": 1.15, "y1": -0.25, "z0": 0.0, "z1": 0.28}
+          ]
+        }
+    """.trimIndent()
 
     fun createSampleMecanumState(): MecanumState {
         return MecanumState(

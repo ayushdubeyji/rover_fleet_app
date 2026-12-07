@@ -148,6 +148,7 @@ object Rover2wdCodec {
             recoveryState = obj.optString("recovery_state", current.recoveryState),
             navGoal = parsedGoal,
             breadcrumbs = breadcrumbs,
+            surfelCount = obj.optInt("surfel_count", current.surfelCount),
             tuning = updatedTuning,
         )
     }

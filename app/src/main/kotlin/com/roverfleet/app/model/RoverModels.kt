@@ -158,6 +158,8 @@ data class Rover2wdState(
     val recoveryState: String = "IDLE",
     val navGoal: NavGoalPoint? = null,
     val breadcrumbs: List<Pair<Float, Float>> = emptyList(),
+    val surfelCount: Int = 0,
+    val scene3dJson: String? = null,
     val tuning: Rover2wdTuning = Rover2wdTuning(),
 )
 

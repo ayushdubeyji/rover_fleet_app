@@ -34,6 +34,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,6 +48,7 @@ import com.roverfleet.app.model.CostmapOverlayMode
 import com.roverfleet.app.model.MapBrushMode
 import com.roverfleet.app.model.RoverFleetUiState
 import com.roverfleet.app.ui.components.GlassPanel
+import com.roverfleet.app.ui.components.Rover3dDigitalTwinView
 import com.roverfleet.app.ui.components.SharedOccupancyMapCanvas
 import com.roverfleet.app.ui.components.StatusPill
 import com.roverfleet.app.ui.theme.AetherHudLabel
@@ -79,6 +84,7 @@ fun SharedHomeMapScreen(
 ) {
     val accent = accentForRover(uiState.activeRover)
     val map = uiState.sharedMap
+    var show3dTwin by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -111,20 +117,37 @@ fun SharedHomeMapScreen(
                             maxLines = 1,
                         )
                     }
-                    Surface(
-                        modifier = Modifier.clickable { actions.onZeroHome() },
-                        shape = RoundedCornerShape(999.dp),
-                        color = accent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-                    ) {
-                        Text(
-                            text = "ZERO HOME",
-                            style = AetherHudLabel.copy(fontSize = 9.2.sp),
-                            color = MistWhite,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            modifier = Modifier.clickable { show3dTwin = !show3dTwin },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (show3dTwin) SageMint.copy(alpha = 0.24f) else InnerWell,
+                            border = BorderStroke(1.dp, if (show3dTwin) SageMint else MistBorderBottom),
+                        ) {
+                            Text(
+                                text = if (show3dTwin) "2D MAP" else "3D TWIN",
+                                style = AetherHudLabel.copy(fontSize = 9.2.sp),
+                                color = if (show3dTwin) MistWhite else SageMint,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier.clickable { actions.onZeroHome() },
+                            shape = RoundedCornerShape(999.dp),
+                            color = accent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                        ) {
+                            Text(
+                                text = "ZERO HOME",
+                                style = AetherHudLabel.copy(fontSize = 9.2.sp),
+                                color = MistWhite,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
                     }
                 }
 
@@ -179,15 +202,25 @@ fun SharedHomeMapScreen(
             }
         }
 
-        // Interactive Canvas Occupancy Grid
-        SharedOccupancyMapCanvas(
-            uiState = uiState,
-            interactive = true,
-            onMapTapOrStroke = actions.onMapTapOrStroke,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        )
+        // Interactive 2D Occupancy Grid or Full 3D Digital Twin
+        if (show3dTwin) {
+            Rover3dDigitalTwinView(
+                uiState = uiState,
+                showControls = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        } else {
+            SharedOccupancyMapCanvas(
+                uiState = uiState,
+                interactive = true,
+                onMapTapOrStroke = actions.onMapTapOrStroke,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        }
 
         // Brush & Export Dock
         GlassPanel(
